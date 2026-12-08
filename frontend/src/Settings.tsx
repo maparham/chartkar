@@ -77,8 +77,8 @@ const DATE_FORMATS: { value: DateFormat; label: string }[] = [
 // platform (it plots the sell price); "mid" is the bid/ask midpoint; "ask" is buy.
 const PRICE_SIDES: { value: PriceSide; label: string }[] = [
   { value: "bid", label: "Bid" },
-  { value: "mid", label: "Mid" },
   { value: "ask", label: "Ask" },
+  { value: "mid", label: "Mid" },
 ];
 
 // Live bid & ask display, like TradingView's "Bid and ask price lines".
