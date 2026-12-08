@@ -46,9 +46,9 @@ import { tfSecondsOf } from "./lib/timeframe";
 
 // Which side of the spread candles draw from (global setting, also in Settings).
 const PRICE_SIDES: { value: PriceSide; label: string; hint: string }[] = [
-  { value: "bid", label: "Bid", hint: "Sell price" },
-  { value: "mid", label: "Mid", hint: "Between bid and ask" },
-  { value: "ask", label: "Ask", hint: "Buy price" },
+  { value: "bid", label: "Bid", hint: "You sell at this" },
+  { value: "mid", label: "Mid", hint: "Halfway" },
+  { value: "ask", label: "Ask", hint: "You buy at this" },
 ];
 
 export function PriceSideControl({

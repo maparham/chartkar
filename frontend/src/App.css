@@ -8025,4 +8025,4 @@ tr.tl-loss td:nth-last-child(-n + 2) { color: var(--neg); }
 .ot-move-unsaved { margin-left: auto; font-size: 11px; color: var(--text-dim); }
 /* Candle price side (Bid / Mid / Ask) dropdown beside the timeframes. */
 .price-side-dropdown { min-width: 190px; }
-.price-side-hint { margin-left: auto; color: var(--text-faint); font-size: 12px; }
+.price-side-hint { margin-left: auto; padding-left: 16px; white-space: nowrap; color: var(--text-faint); font-size: 12px; }
