@@ -58,6 +58,7 @@ function paint() {
       onPeriod={() => {}}
       brokerId="capital"
       priceSide={"mid" as never}
+      onPriceSide={() => {}}
       accounts={[]}
       onSelectBroker={() => {}}
       maximized={false}
@@ -241,6 +242,7 @@ describe("the similarity search entry in the toolbar", () => {
         onPeriod={() => {}}
         brokerId="capital"
         priceSide={"mid" as never}
+        onPriceSide={() => {}}
         accounts={[]}
         onSelectBroker={() => {}}
         maximized={false}
@@ -261,6 +263,7 @@ describe("the similarity search entry in the toolbar", () => {
         onPeriod={() => {}}
         brokerId="capital"
         priceSide={"mid" as never}
+        onPriceSide={() => {}}
         accounts={[]}
         onSelectBroker={() => {}}
         maximized={false}
@@ -281,6 +284,7 @@ describe("the similarity search entry in the toolbar", () => {
         onPeriod={() => {}}
         brokerId="capital"
         priceSide={"mid" as never}
+        onPriceSide={() => {}}
         accounts={[]}
         onSelectBroker={() => {}}
         maximized={false}

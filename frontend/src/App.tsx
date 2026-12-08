@@ -1060,6 +1060,7 @@ export default function App() {
           onPeriod={setPeriod}
           brokerId={brokerId}
           priceSide={settings.priceSide}
+          onPriceSide={(side) => setSettings((s) => ({ ...s, priceSide: side }))}
           accounts={accounts}
           onSelectBroker={selectBroker}
           maximized={maximized}

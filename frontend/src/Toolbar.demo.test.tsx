@@ -35,6 +35,7 @@ const BASE_PROPS = {
   onPeriod: vi.fn(),
   brokerId: "dukascopy",
   priceSide: "mid" as const,
+  onPriceSide: vi.fn(),
   accounts: [],
   onSelectBroker: vi.fn(),
   maximized: false,

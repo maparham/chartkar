@@ -35,6 +35,7 @@ import {
   saveCustomResolutions,
 } from "./lib/persist";
 import type { ChartController } from "./lib/chartController";
+import type { PriceSide } from "./theme";
 import { applyCandleFit } from "./chart/candleFit";
 import { BellIcon, RadarIcon } from "./lib/menuIcons";
 import SymbolIcon from "./SymbolIcon";
@@ -42,6 +43,62 @@ import Tooltip from "./components/Tooltip";
 import CustomTimeframeForm from "./components/CustomTimeframeForm";
 import { isSynthetic } from "./lib/syntheticRegistry";
 import { tfSecondsOf } from "./lib/timeframe";
+
+// Which side of the spread candles draw from (global setting, also in Settings).
+const PRICE_SIDES: { value: PriceSide; label: string; hint: string }[] = [
+  { value: "bid", label: "Bid", hint: "Sell price" },
+  { value: "mid", label: "Mid", hint: "Between bid and ask" },
+  { value: "ask", label: "Ask", hint: "Buy price" },
+];
+
+export function PriceSideControl({
+  priceSide,
+  onPriceSide,
+}: {
+  priceSide: PriceSide;
+  onPriceSide: (side: PriceSide) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: globalThis.MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, [open]);
+  const current = PRICE_SIDES.find((p) => p.value === priceSide) ?? PRICE_SIDES[0];
+  return (
+    <div className="menu price-side-menu" ref={ref}>
+      <Tooltip content={["Candle price", "Bid, mid or ask"]}>
+        <button className={open ? "on" : ""} aria-label="Candle price" onClick={() => setOpen((v) => !v)}>
+          {current.label}
+          <Caret />
+        </button>
+      </Tooltip>
+      {open && (
+        <div className="dropdown price-side-dropdown">
+          <ul>
+            {PRICE_SIDES.map((p) => (
+              <li
+                key={p.value}
+                onClick={() => {
+                  onPriceSide(p.value);
+                  setOpen(false);
+                }}
+              >
+                <span className="check">{p.value === priceSide ? "✓" : ""}</span>
+                <span className="ind-name">{p.label}</span>
+                <span className="price-side-hint">{p.hint}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
 
 // Shared dropdown caret — the same SVG chevron the symbol chip uses, so every
 // toolbar caret renders identically (replacing the plain "▾" text triangles that

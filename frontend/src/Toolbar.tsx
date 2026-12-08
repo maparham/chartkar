@@ -89,6 +89,7 @@ import {
   Caret,
   SymbolChip,
   IntervalControls,
+  PriceSideControl,
   ScaleControls,
   HistoryControls,
   PanelToggles,
@@ -133,6 +134,7 @@ interface Props {
   // The chart's active price side — forwarded to the backtest so it fetches the
   // same candle series the chart displays (the cache is per side).
   priceSide: PriceSide;
+  onPriceSide: (side: PriceSide) => void;
   accounts: BrokerAccount[];
   onSelectBroker: (broker: string) => void;
   // Maximized view hides the tab bar; this toggle (the only chrome that survives)
@@ -164,6 +166,7 @@ export default function Toolbar({
   onPeriod,
   brokerId,
   priceSide,
+  onPriceSide,
   accounts,
   onSelectBroker,
   maximized,
@@ -496,6 +499,8 @@ export default function Toolbar({
       <span className="tb-div" aria-hidden="true" />
 
       <IntervalControls period={period} onPeriod={onPeriod} />
+
+      <PriceSideControl priceSide={priceSide} onPriceSide={onPriceSide} />
 
       <span className="tb-div" aria-hidden="true" />
 
