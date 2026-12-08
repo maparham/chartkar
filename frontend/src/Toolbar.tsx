@@ -500,6 +500,8 @@ export default function Toolbar({
 
       <IntervalControls period={period} onPeriod={onPeriod} />
 
+      <span className="tb-div" aria-hidden="true" />
+
       <PriceSideControl priceSide={priceSide} onPriceSide={onPriceSide} />
 
       <span className="tb-div" aria-hidden="true" />
