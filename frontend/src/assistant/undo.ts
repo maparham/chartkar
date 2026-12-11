@@ -23,6 +23,7 @@ import { explainTrendline } from "./trendlinesExplain";
 import { tfSecondsOf } from "../lib/timeframe";
 import { hexToRgba } from "../lib/lineStyle";
 import { loadSettings } from "../theme";
+import { RSI_DIVERGENCE_DEFAULTS } from "../lib/indicators/rsiOutputs";
 import { checkWhere, deriveRows, fetchFilled, formatResult, matches, SCAN_FIELDS, type ScanField, type ScanRow } from "./candleScan";
 
 // `epic`: captured alongside `cellId` at the same point, since a cell can be
@@ -158,28 +159,43 @@ const round = (n: number) => Math.round(n * 1e4) / 1e4;
 function indicatorValues(input: Record<string, unknown>): ExecResult {
   const { chart } = focusedChart();
   const id = String(input.id);
-  let ind: { result?: unknown[] } | null = null;
+  type Pane = { name?: string; result?: unknown[]; extendData?: { divergence?: Record<string, unknown> } };
+  let ind: Pane | null = null;
   for (const inds of getIndicatorsByPane(chart).values()) {
-    if (inds.has(id)) { ind = inds.get(id) as { result?: unknown[] }; break; }
+    if (inds.has(id)) { ind = inds.get(id) as Pane; break; }
   }
   if (!ind) return { content: `NOT_FOUND: no indicator with id ${id}`, isError: true };
   const data = chart.getDataList();
   const result = ind.result ?? [];
   const from = Number(input.from), to = Number(input.to);
-  const rows: Array<Record<string, number>> = [];
+  const rows: Array<Record<string, unknown>> = [];
   data.forEach((bar, i) => {
     if (Number.isFinite(from) && bar.timestamp < from) return;
     if (Number.isFinite(to) && bar.timestamp > to) return;
-    const row: Record<string, number> = { t: bar.timestamp, close: bar.close };
+    const row: Record<string, unknown> = { t: bar.timestamp, close: bar.close };
     const r = result[i];
     if (r && typeof r === "object") {
       for (const [k, v] of Object.entries(r)) if (typeof v === "number" && Number.isFinite(v)) row[k] = round(v);
+      // RSI divergence marks sit on the right-pivot bar. Without them the
+      // assistant can't see what the pane draws and guesses detection is off.
+      const divs = (r as { divs?: Array<{ kind: string; fromIndex: number; toIndex: number; forming?: boolean }> }).divs;
+      if (divs?.length) {
+        row.divs = divs.map((d) => ({
+          kind: d.kind, from: data[d.fromIndex]?.timestamp, to: data[d.toIndex]?.timestamp,
+          ...(d.forming ? { forming: true } : {}),
+        }));
+      }
     }
     rows.push(row);
   });
+  // RSI: the divergence settings, so the assistant can explain a missing mark
+  // (a pivot is confirmed only lookbackRight bars later).
+  const div = ind.name === "RSI" ? ind.extendData?.divergence : undefined;
+  const divergence = ind.name !== "RSI" ? undefined
+    : div?.on ? { ...RSI_DIVERGENCE_DEFAULTS, ...div } : { on: false };
   const want = Math.min(VALUES_MAX, Math.max(1, Number(input.bars) || VALUES_DEFAULT));
   let out = rows.slice(-want);
-  const body = () => JSON.stringify({ id, rows: out, omittedOlder: rows.length - out.length });
+  const body = () => JSON.stringify({ id, ...(divergence ? { divergence } : {}), rows: out, omittedOlder: rows.length - out.length });
   // Drop the oldest rows rather than let the result cap cut the JSON mid-row.
   while (out.length > 1 && body().length > RESULT_CAP - 64) out = out.slice(Math.ceil(out.length / 10));
   return { content: body(), isError: false };

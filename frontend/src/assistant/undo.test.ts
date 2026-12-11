@@ -485,6 +485,27 @@ describe("indicator_values", () => {
     expect(parsed.omittedOlder).toBeGreaterThan(0);
   });
 
+  it("includes RSI divergence marks and the pane's divergence settings", async () => {
+    dataList = [1, 2, 3, 4].map((i) => ({ timestamp: i * 1000, close: 100 + i }));
+    const result = [
+      { val: 20 }, { val: 25 }, { val: 30 },
+      { val: 32, divs: [{ kind: "bullish", fromIndex: 0, fromValue: 20, toIndex: 3, toValue: 32, forming: true }] },
+    ];
+    const extendData = { divergence: { on: true, lookbackRight: 5, showForming: true } };
+    panes = new Map([["p1", new Map([["RSI", { name: "RSI", result, extendData }]])]]);
+    const parsed = JSON.parse((await executeTool("indicator_values", { id: "RSI" }, ctx)).content);
+    expect(parsed.rows.at(-1).divs).toEqual([{ kind: "bullish", from: 1000, to: 4000, forming: true }]);
+    expect(parsed.rows[0].divs).toBeUndefined();
+    expect(parsed.divergence).toMatchObject({ on: true, lookbackLeft: 5, lookbackRight: 5, showForming: true });
+  });
+
+  it("reports divergence as off when the RSI pane has it disabled", async () => {
+    dataList = [{ timestamp: 1000, close: 1 }];
+    panes = new Map([["p1", new Map([["RSI", { name: "RSI", result: [{ val: 50 }], extendData: {} }]])]]);
+    const parsed = JSON.parse((await executeTool("indicator_values", { id: "RSI" }, ctx)).content);
+    expect(parsed.divergence).toEqual({ on: false });
+  });
+
   it("reports an unknown pane", async () => {
     panes = new Map();
     const r = await executeTool("indicator_values", { id: "NOPE" }, ctx);

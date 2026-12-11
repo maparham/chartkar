@@ -108,7 +108,7 @@ const LOCAL_DEFS: ToolDef[] = [
   {
     name: "indicator_values",
     description:
-      "Read-only: an indicator pane's computed values per bar on the focused chart (time in ms, close, and each numeric output), newest last. Use this to answer questions about past values (\"where was RSI oversold\"). from/to (ms) pick a window; otherwise the last `bars` loaded bars.",
+      "Read-only: an indicator pane's computed values per bar on the focused chart (time in ms, close, and each numeric output), newest last. Use this to answer questions about past values (\"where was RSI oversold\"). For RSI, `divergence` is the pane's detection settings and a row's `divs` lists the divergences drawn ending at that bar (from/to in ms; forming = not yet confirmed). A pivot is confirmed only lookbackRight bars after it, so the newest bars cannot carry a confirmed mark yet. from/to (ms) pick a window; otherwise the last `bars` loaded bars.",
     input_schema: {
       type: "object", additionalProperties: false, required: ["id"],
       properties: {
