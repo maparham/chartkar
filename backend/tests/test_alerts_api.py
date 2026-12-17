@@ -895,6 +895,28 @@ def test_rearm_other_user_404(clerk):
     assert client.post("/api/alerts/al-1/rearm", headers=_auth("bob")).status_code == 404
 
 
+def test_rearm_line_rolls_the_reference_forward(clerk, bars):
+    # The fired line's tRef (9h) has left the 10-bar create window by the
+    # time the user re-arms; re-arm rebases it to the newest server bar.
+    body = _line_body(trigger="once")
+    _fire_from_history("alice", **{k: body[k] for k in ("id", "kind", "params")})
+    bars["bars"] = [Candle(datetime.fromtimestamp(h * 3600, tz=timezone.utc), 1, 1, 1, 1, 1.0)
+                    for h in range(5, 31)]
+    r = client.post("/api/alerts/al-line/rearm", headers=_auth("alice"))
+    assert r.status_code == 200, r.text
+    p = r.json()["params"]
+    assert p["tRef"] == 30 * H and p["pRef"] == 100.0 + 0.5 * 21
+
+
+def test_rearm_line_out_of_reach_422(clerk, bars):
+    body = _line_body(trigger="once")
+    _fire_from_history("alice", **{k: body[k] for k in ("id", "kind", "params")})
+    bars["bars"] = [Candle(datetime.fromtimestamp(h * 3600, tz=timezone.utc), 1, 1, 1, 1, 1.0)
+                    for h in range(20, 31)]
+    r = client.post("/api/alerts/al-line/rearm", headers=_auth("alice"))
+    assert r.status_code == 422 and "too far back" in r.text
+
+
 def test_alert_loader_folds_daily_bars_into_months(monkeypatch):
     import asyncio
     from datetime import datetime, timedelta, timezone

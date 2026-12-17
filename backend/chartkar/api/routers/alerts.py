@@ -23,10 +23,11 @@ from chartkar.core import timeframe as _tf
 from chartkar.core.account_alert_kind import ACCOUNT_KIND, is_monitorable
 from chartkar.core.account_monitor import ACCOUNT_MONITOR
 from chartkar.core.alert_bars import candle_ms
-from chartkar.core.alert_engine import ALERT_ENGINE
+from chartkar.core.alert_engine import ALERT_ENGINE, LINE_RESCUE_MAX_BARS
 from chartkar.core.alert_kinds import INDICATOR, KINDS, carry_output, upgrade_params
 from chartkar.core.alert_store import ALERT_STORE
 from chartkar.core.candle_aggregate import resolution_seconds
+from chartkar.core.line_level import line_level
 from chartkar.core.move_rule import DIRECTIONS, action_sig, validate_action
 from chartkar.core.move_rules import MOVE_RULES
 from chartkar.core.position_alert_kind import POSITION_KIND
@@ -170,6 +171,27 @@ async def _check_line_ref(broker: str, epic: str, params: dict[str, Any]) -> Non
         raise HTTPException(503, "Couldn't load bars to check this line; try again")
     if params["tRef"] not in {candle_ms(b) for b in bars}:
         raise HTTPException(422, "Chart and server bars disagree; reload the chart")
+
+
+async def _rebase_line_ref(broker: str, epic: str, params: dict[str, Any]) -> dict[str, Any]:
+    """A re-armed `line` alert's tRef is a server bar from when it was set,
+    often far older than the 10 bars `_check_line_ref` loads. Roll tRef/pRef
+    forward to the newest server bar, as the engine's rebase does."""
+    t_ref = int(params["tRef"])
+    period_ms = _tf.seconds(params["timeframe"]) * 1000
+    count = min(LINE_RESCUE_MAX_BARS, max(10, (int(time.time() * 1000) - t_ref) // period_ms + 50))
+    try:
+        bars, degraded = await deps.load_alert_bars(broker, epic, params["timeframe"], "mid", count)
+    except Exception:
+        bars, degraded = [], True
+    if degraded or not bars:
+        raise HTTPException(503, "Couldn't load bars to check this line; try again")
+    times = [candle_ms(b) for b in bars]
+    if t_ref not in times:
+        raise HTTPException(422, "the line is too far back; set the alert again")
+    n = len(times) - 1 - times.index(t_ref)
+    return {**params, "tRef": times[-1],
+            "pRef": line_level(params["pRef"], params["slope"], n, params.get("log") is True)}
 
 
 async def _check_position(account: str, epic: str, params: dict[str, Any]) -> None:
@@ -445,7 +467,7 @@ async def rearm_alert(request: Request, alert_id: str, origin: str = Query("")) 
     _validate_params(kind, params, broker)
     await _check_duplicate(user, broker, epic, kind, params)
     if kind == "line":
-        await _check_line_ref(broker, epic, params)
+        params = await _rebase_line_ref(broker, epic, params)
     now = int(time.time() * 1000)
     new_row = {**row, "id": alert_id, "kind": kind, "params": params, "active": 1,
                "created_at": now, "updated_at": now}
