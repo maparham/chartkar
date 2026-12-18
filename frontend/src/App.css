@@ -4251,14 +4251,14 @@
    with .toolbar on nowrap this is what absorbs the missing width instead of a
    second row. Direct-child only: the caret's own tooltip-trigger inside
    .interval-menu must not match (it is never .on while closed). */
-@container toolbar (max-width: 1530px) {
+@container toolbar (max-width: 1600px) {
   .periods > .tooltip-trigger:has(> button:not(.on)) { display: none; }
 }
 /* Tighter still: drop the study-mode button labels (Replay / Heatmap /
    Backtest) to icon-only — their tooltips carry the names. Heatmap's grid icon
    exists only for this state, so it's hidden until the labels go. */
 .toolbar .heatmap-ic { display: none; }
-@container toolbar (max-width: 1200px) {
+@container toolbar (max-width: 1270px) {
   .toolbar .tb-label { display: none; }
   .toolbar .heatmap-ic { display: block; }
 }
@@ -4874,9 +4874,9 @@
   font-size: 9.5px; font-weight: 700; line-height: 1; letter-spacing: 0;
   pointer-events: none;
 }
-/* Tightest bars: each group folds into its menu. Below the label-drop (1200),
+/* Tightest bars: each group folds into its menu. Below the label-drop (1270),
    so the bar degrades in steps: labels first, then the groups. */
-@container toolbar (max-width: 1000px) {
+@container toolbar (max-width: 1070px) {
   .toolbar .study-modes .study-inline,
   .toolbar .study-modes .backtest { display: none; }
   .toolbar .panels-cluster .panel-toggles { display: none; }
