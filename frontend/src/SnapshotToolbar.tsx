@@ -14,6 +14,8 @@
 // the full Toolbar back in.
 
 import { type Instrument, type Period } from "./lib/feed";
+import { useRef } from "react";
+import { useToolbarSqueeze } from "./lib/toolbarSqueeze";
 import type { ChartController } from "./lib/chartController";
 import BrokerSelector from "./BrokerSelector";
 import ComputeHostButton from "./ComputeHostButton";
@@ -55,14 +57,16 @@ export default function SnapshotToolbar({
   equalWidthDays,
   onToggleEqualWidthDays,
 }: Props) {
+  const toolbarRef = useRef<HTMLElement>(null);
+  useToolbarSqueeze(toolbarRef);
   // Same blank-workspace guard as the full Toolbar (shouldn't happen — a
   // snapshot view always has a symbol/period — but keeps the types honest).
   if (!symbol || !period) {
-    return <header className="toolbar toolbar-empty" />;
+    return <header ref={toolbarRef} className="toolbar toolbar-empty" />;
   }
 
   return (
-    <header className="toolbar" onDoubleClick={toolbarMaximizeDblClick(onToggleMaximize)}>
+    <header ref={toolbarRef} className="toolbar" onDoubleClick={toolbarMaximizeDblClick(onToggleMaximize)}>
       {/* The symbol chip, non-clickable: a snapshot is OF this symbol. */}
       <SymbolChip
         symbol={symbol}

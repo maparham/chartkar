@@ -15,10 +15,9 @@
 .toolbar {
   display: flex; align-items: center; gap: 4px; flex-wrap: nowrap;
   padding: 4px 10px; background: var(--surface); border-bottom: 1px solid var(--border); font-size: 13px;
-  /* Size container so the timeframe quick-bar can collapse when the toolbar gets
-     tight (see the @container rule near .periods). nowrap: the toolbar is a
-     single row, always — controls collapse rather than wrap to a second row. */
-  container: toolbar / inline-size;
+  /* nowrap: the toolbar is a single row, always. Controls fold in steps
+     instead of wrapping to a second row: lib/toolbarSqueeze.ts measures the
+     fit and sets [data-sq1..3] (see the rules near .periods). */
   /* Clip on X only: below the collapse point the fixed-width controls would
      otherwise poke past the viewport and hand the whole document a horizontal
      scrollbar. `clip` (not hidden/auto) is the one value that keeps Y visible,
@@ -4251,17 +4250,13 @@
    with .toolbar on nowrap this is what absorbs the missing width instead of a
    second row. Direct-child only: the caret's own tooltip-trigger inside
    .interval-menu must not match (it is never .on while closed). */
-@container toolbar (max-width: 1600px) {
-  .periods > .tooltip-trigger:has(> button:not(.on)) { display: none; }
-}
+.toolbar[data-sq1] .periods > .tooltip-trigger:has(> button:not(.on)) { display: none; }
 /* Tighter still: drop the study-mode button labels (Replay / Heatmap /
    Backtest) to icon-only — their tooltips carry the names. Heatmap's grid icon
    exists only for this state, so it's hidden until the labels go. */
 .toolbar .heatmap-ic { display: none; }
-@container toolbar (max-width: 1270px) {
-  .toolbar .tb-label { display: none; }
-  .toolbar .heatmap-ic { display: block; }
-}
+.toolbar[data-sq2] .tb-label { display: none; }
+.toolbar[data-sq2] .heatmap-ic { display: block; }
 
 .menu { position: relative; }
 /* TradingView-style: borderless, transparent; subtle gray rounded highlight on
@@ -4874,15 +4869,13 @@
   font-size: 9.5px; font-weight: 700; line-height: 1; letter-spacing: 0;
   pointer-events: none;
 }
-/* Tightest bars: each group folds into its menu. Below the label-drop (1270),
+/* Tightest bars: each group folds into its menu. After the label-drop (step 2),
    so the bar degrades in steps: labels first, then the groups. */
-@container toolbar (max-width: 1070px) {
-  .toolbar .study-modes .study-inline,
-  .toolbar .study-modes .backtest { display: none; }
-  .toolbar .panels-cluster .panel-toggles { display: none; }
-  .toolbar .study-modes .study-menu-btn,
-  .toolbar .panels-cluster .panels-menu-btn { display: inline-flex; }
-}
+.toolbar[data-sq3] .study-modes .study-inline,
+.toolbar[data-sq3] .study-modes .backtest { display: none; }
+.toolbar[data-sq3] .panels-cluster .panel-toggles { display: none; }
+.toolbar[data-sq3] .study-modes .study-menu-btn,
+.toolbar[data-sq3] .panels-cluster .panels-menu-btn { display: inline-flex; }
 /* Trigger button: icon + label + caret inline (the icon inherits the dimmed/
    accent treatment from .tmpl-ic; caret matches the symbol button's). */
 .toolbar .tmpl-menu button { display: inline-flex; align-items: center; gap: 6px; }

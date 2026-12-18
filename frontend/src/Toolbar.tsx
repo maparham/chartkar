@@ -8,6 +8,7 @@
 // Everything drives the Chart instance directly via its public API.
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useToolbarSqueeze } from "./lib/toolbarSqueeze";
 import { getSupportedIndicators } from "klinecharts";
 import { type Instrument, type Period } from "./lib/feed";
 import type { PriceSide } from "./theme";
@@ -174,6 +175,8 @@ export default function Toolbar({
   equalWidthDays,
   onToggleEqualWidthDays,
 }: Props) {
+  const toolbarRef = useRef<HTMLElement>(null);
+  useToolbarSqueeze(toolbarRef);
   // The toolbar drives the focused cell's chart + overlays. (A cell restored
   // FROM a snapshot never reaches this component — App renders SnapshotToolbar
   // instead while controller.readOnly is set — so nothing here needs a
@@ -480,11 +483,11 @@ export default function Toolbar({
   // (layouts, split, theme, backtest) now live in the tab bar, so a blank
   // workspace simply has no per-chart toolbar.
   if (!symbol || !period) {
-    return <header className="toolbar toolbar-empty" />;
+    return <header ref={toolbarRef} className="toolbar toolbar-empty" />;
   }
 
   return (
-    <header className="toolbar" onDoubleClick={toolbarMaximizeDblClick(onToggleMaximize)}>
+    <header ref={toolbarRef} className="toolbar" onDoubleClick={toolbarMaximizeDblClick(onToggleMaximize)}>
       {/* Editable symbol name (TV-style): click to open the symbol-search modal.
           A resting chip + search icon make the clickability obvious at a glance. */}
       <SymbolChip
