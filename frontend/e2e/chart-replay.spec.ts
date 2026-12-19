@@ -35,6 +35,14 @@ async function openStudyItem(page: Page, label: string) {
   await page.locator(".toolbar .study-menu-btn").click();
   await studyRow(page, label).click();
 }
+// Open the pattern panel from the menu, then reopen the menu to prove the
+// click landed (the row is checked) and close it again.
+async function openPatternsExpectChecked(page: Page) {
+  await openStudyItem(page, "Patterns");
+  await page.locator(".toolbar .study-menu-btn").click();
+  await expect(studyRow(page, "Patterns")).toHaveAttribute("aria-checked", "true");
+  await page.locator(".toolbar .study-menu-btn").click();
+}
 
 test("chart replay: jump, step, mask, persist, exit", async ({ page }) => {
   const errors: string[] = [];
@@ -142,11 +150,7 @@ test("chart replay: jump, step, mask, persist, exit", async ({ page }) => {
   // still does not render. ChartCore has no unit harness (5k lines, a live
   // klinecharts instance), so this is where the gate is pinned.
   const patternPanel = page.locator(".pattern-panel");
-  await openStudyItem(page, "Patterns");
-  // The menu closes on the pick; reopen it to read the row's checked state.
-  await page.locator(".toolbar .study-menu-btn").click();
-  await expect(studyRow(page, "Patterns")).toHaveAttribute("aria-checked", "true");
-  await page.locator(".toolbar .study-menu-btn").click();
+  await openPatternsExpectChecked(page);
   await expect(patternPanel).toHaveCount(0);
 
   // The session is persisted device-locally, keyed by cell scope.
@@ -168,8 +172,7 @@ test("chart replay: jump, step, mask, persist, exit", async ({ page }) => {
   await expect(page.locator(".chart-range-bar")).toHaveCount(0);
   // The panel's open state is in-memory only, so the reload closed it. Open it
   // again on the RESUMED session: the gate has to hold there too.
-  await findSimilar.click();
-  await expect(findSimilar).toHaveAttribute("aria-pressed", "true");
+  await openPatternsExpectChecked(page);
   await expect(patternPanel).toHaveCount(0);
 
   // Exit: this session never traded, so there is no book to report and no card
