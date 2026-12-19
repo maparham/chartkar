@@ -770,41 +770,8 @@ export default function Toolbar({
       {isDemoMode() && <span style={{ marginLeft: "auto" }} aria-hidden="true" />}
       <div className="menu study-modes" ref={heatMenuRef}>
 
-      {/* Bar replay: play the chart forward from a point in the past. Disabled
-          rather than hidden — the toolbar is stable chrome, and a control that
-          vanishes reads as a bug. The two refusals are different facts, so they
-          say different things. */}
-      <Tooltip content={replayTip}>
-        <button
-          type="button"
-          className="anchor-btn replay-toggle study-inline"
-          disabled={!replayEntry?.available || replayEntry.active}
-          onClick={() => replayEntry?.enter()}
-        >
-          <ReplayIcon />
-          <span className="tb-label">Replay</span>
-        </button>
-      </Tooltip>
-
-      {/* Similarity + preset pattern search, docked as a panel: this toggles
-          it open/closed. Never disabled — the Presets view works without any
-          eligible chart; only the panel's own "Select range on chart" action
-          (armPatternSelect, wired above) is gated by patternAvailable. */}
-      <Tooltip content="Pattern search: find similar shapes on your charts, or scan for preset patterns">
-        <button
-          className={`anchor-btn pattern-range-toggle study-inline${patternPanelOpen ? " seg-on" : ""}`}
-          aria-pressed={patternPanelOpen}
-          aria-label="Pattern search"
-          onClick={togglePatternPanel}
-        >
-          <SimilarSequenceIcon />
-          <span className="tb-label">Patterns</span>
-        </button>
-      </Tooltip>
-
-      {/* Backtest + Live sit together here (kept off the tab bar so they survive
-          maximized view): backtest a rule strategy, then arm the same strategy
-          live against a broker account. controller/period/symbol are in scope. */}
+      {/* Backtest owns its run state and panel wiring; it renders no button
+          of its own now (the Study menu below opens it). */}
       <BacktestButton
         controller={controller}
         period={period}
@@ -813,42 +780,10 @@ export default function Toolbar({
         priceSide={priceSide}
       />
 
-      {/* Rule-proximity heatmap: a split control. The face toggles the paint on
-          and off; the caret opens its settings. Turning it ON opens the settings
-          too, which is what the old chart-pinned control did (there the panel WAS
-          the on state) — the difference is that clicking away now closes the
-          panel and leaves the heatmap painting. Admin-only, so it sits LAST:
-          its presence must not shift the three everyone sees. */}
-      {showHeatmap && (
-      <div className="heatmap-split study-inline">
-        <Tooltip content="Rule proximity heatmap">
-          <button
-            className={`anchor-btn heatmap-toggle${heatmap?.on ? " seg-on" : ""}`}
-            aria-pressed={Boolean(heatmap?.on)}
-            disabled={!heatmap}
-            onClick={toggleHeatmap}
-          >
-            {/* Cell-grid icon: only shown when the tight-toolbar rules hide the
-                labels, so this button keeps a face. */}
-            <HeatmapIcon className="heatmap-ic" />
-            <span className="tb-label">Heatmap</span>
-          </button>
-        </Tooltip>
-        <Tooltip content="Heatmap settings">
-          <button
-            className="anchor-btn heatmap-caret"
-            disabled={!heatmap}
-            onClick={() => setHeatOpen((v) => !v)}
-          >
-            <Caret />
-          </button>
-        </Tooltip>
-      </div>
-      )}
-
-      {/* Tight bars: the same four actions behind one trigger. The trigger's
+      {/* Replay, Patterns, Backtest and Heatmap are rarely used, so they live
+          behind one trigger to leave room for the timeframes. The trigger's
           face is the mode currently on (or the generic study glyph), so the
-          collapsed bar still says what is running. */}
+          bar still says what is running. */}
       <Tooltip content="Study tools: Replay, Patterns, Backtest, Heatmap">
         <button
           className={`anchor-btn study-menu-btn${activeStudy ? " on" : ""}`}

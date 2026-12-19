@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 import { seedSingleChartDefault, stubStateApi } from "./helpers";
 
 // Bar replay, end to end against the running dev server + backend (the same
@@ -28,6 +28,14 @@ test.setTimeout(90_000);
 // path and that one failure mode, so any other console error still fails.
 const ENV_NOISE = /ws\/agent-ui.*WebSocket handshake/;
 
+// Replay and Patterns live in the toolbar's Study menu.
+const studyRow = (page: Page, label: string) =>
+  page.locator(".study-dropdown li.study-item").filter({ has: page.locator(".ind-name", { hasText: label }) });
+async function openStudyItem(page: Page, label: string) {
+  await page.locator(".toolbar .study-menu-btn").click();
+  await studyRow(page, label).click();
+}
+
 test("chart replay: jump, step, mask, persist, exit", async ({ page }) => {
   const errors: string[] = [];
   page.on("console", (m) => {
@@ -53,7 +61,7 @@ test("chart replay: jump, step, mask, persist, exit", async ({ page }) => {
     .toBeGreaterThan(0);
 
   // Enter picking mode.
-  await page.locator(".replay-toggle").click();
+  await openStudyItem(page, "Replay");
   await expect(page.locator(".replay-start-panel")).toBeVisible();
 
   // Random jump with the default blind ("Hide dates") session — ReplayStartPanel
@@ -133,10 +141,12 @@ test("chart replay: jump, step, mask, persist, exit", async ({ page }) => {
   // lands (aria-pressed flips, which proves it was not lost) and the panel
   // still does not render. ChartCore has no unit harness (5k lines, a live
   // klinecharts instance), so this is where the gate is pinned.
-  const findSimilar = page.locator(".pattern-range-toggle");
   const patternPanel = page.locator(".pattern-panel");
-  await findSimilar.click();
-  await expect(findSimilar).toHaveAttribute("aria-pressed", "true");
+  await openStudyItem(page, "Patterns");
+  // The menu closes on the pick; reopen it to read the row's checked state.
+  await page.locator(".toolbar .study-menu-btn").click();
+  await expect(studyRow(page, "Patterns")).toHaveAttribute("aria-checked", "true");
+  await page.locator(".toolbar .study-menu-btn").click();
   await expect(patternPanel).toHaveCount(0);
 
   // The session is persisted device-locally, keyed by cell scope.
@@ -235,7 +245,7 @@ test("chart replay: the strategy reveal shows only what the cursor has passed", 
 
   // Start a masked session so the reveal is exercised under the mask it exists
   // to protect.
-  await page.locator(".replay-toggle").click();
+  await openStudyItem(page, "Replay");
   await page.locator(".rsp-jump").click();
   await page.locator(".replay-pill").waitFor({ timeout: 30000 });
 

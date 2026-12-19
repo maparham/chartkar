@@ -16,8 +16,6 @@ import {
   isChartReplaying,
 } from "./lib/backtest";
 import type { ChartController } from "./lib/chartController";
-import Tooltip from "./components/Tooltip";
-import { BacktestIcon } from "./lib/menuIcons";
 import { fetchRangeWithStatus, RESOLUTION_SECONDS, type Period } from "./lib/feed";
 import { cachedRunNotice, emptyRangeError, warmupError } from "./lib/backtestDataHealth";
 import type { PriceSide } from "./theme";
@@ -45,8 +43,6 @@ import {
   saveSweepResultId,
 } from "./lib/persist";
 import {
-  openBacktestSettings,
-  backtestPanelOpenSignal,
   backtestRunRequest,
   backtestClearRequest,
   backtestResultSignal,
@@ -111,10 +107,6 @@ interface Props {
 export default function BacktestButton({ controller, period, epic, brokerId, priceSide }: Props) {
   const chart = controller?.chart ?? null;
   const [running, setRunning] = useState(false);
-  // Panel open-state, mirrored from App: the button marks "open" like the
-  // other side-panel toggles do, so the bar shows which surface is docked.
-  const [panelOpen, setPanelOpen] = useState(backtestPanelOpenSignal.value);
-  useEffect(() => backtestPanelOpenSignal.subscribe(setPanelOpen), []);
   const [error, setError] = useState<string | null>(null);
 
   // The transient run error belongs to a specific run; drop it when the symbol or
@@ -913,18 +905,7 @@ export default function BacktestButton({ controller, period, epic, brokerId, pri
     backtestSelectNoticeSignal.set(null);
   }
 
-  return (
-    <div className="backtest">
-      <Tooltip content={running ? "Backtest running…" : "Open or close the backtest panel"}>
-        <button
-          className={`anchor-btn backtest-toggle study-inline${panelOpen || running ? " on" : ""}`}
-          aria-pressed={panelOpen}
-          onClick={openBacktestSettings}
-        >
-          <BacktestIcon />
-          <span className="tb-label">Backtest</span>
-        </button>
-      </Tooltip>
-    </div>
-  );
+  // No button of its own: the toolbar's Study menu opens the panel. This
+  // component stays mounted for the run state and panel wiring above.
+  return null;
 }

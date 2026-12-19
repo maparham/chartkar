@@ -2,9 +2,10 @@ import { useLayoutEffect, type RefObject } from "react";
 
 // The chart toolbar is one row that never wraps. When its controls do not fit,
 // it folds them in steps instead (see the [data-sq*] rules in App.css):
-//   1: the timeframe quick-bar shows only the active timeframe
-//   2: the study-mode buttons drop their text labels
-//   3: the study-mode and panel groups fold into their menus
+//   1: the Study menu trigger drops its word
+//   2: the panel toggles fold into the Panels menu
+//   3: the timeframe quick-bar shows only the active timeframe (last, since
+//      the timeframes are the most used control)
 // The steps used to be fixed @container widths, but the toolbar's content
 // changes a lot (signed in or not, broker, demo), so one set of widths was
 // either too early for a short bar or too late for a long one. Here we measure

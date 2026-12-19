@@ -67,9 +67,21 @@ function paint() {
   );
 }
 
-const replayBtn = () => document.querySelector(".toolbar .replay-toggle") as HTMLButtonElement;
-const heatBtn = () => document.querySelector(".toolbar .heatmap-toggle") as HTMLButtonElement;
-const caretBtn = () => document.querySelector(".toolbar .heatmap-caret") as HTMLButtonElement;
+// The four study tools live in the toolbar's Study menu. Each helper opens the
+// menu (it closes after every pick) and returns the row with that label.
+function studyItem(label: string): HTMLElement {
+  if (!document.querySelector(".study-dropdown")) {
+    fireEvent.click(document.querySelector(".toolbar .study-menu-btn")!);
+  }
+  const rows = Array.from(document.querySelectorAll<HTMLElement>(".study-dropdown li.study-item"));
+  const row = rows.find((r) => r.querySelector(".ind-name")?.textContent === label);
+  if (!row) throw new Error(`no Study menu row "${label}"`);
+  return row;
+}
+const isDisabled = (row: HTMLElement) => row.getAttribute("aria-disabled") === "true";
+const replayBtn = () => studyItem("Replay");
+const heatBtn = () => studyItem("Heatmap");
+const caretBtn = () => studyItem("Heatmap settings");
 const panel = () => document.querySelectorAll(".heatmap-panel").length;
 
 beforeEach(() => {
@@ -81,11 +93,11 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
-describe("the replay entry in the toolbar", () => {
+describe("the replay entry in the Study menu", () => {
   it("starts a session on the focused cell", () => {
     publishReplay(true, false);
     paint();
-    expect(replayBtn().disabled).toBe(false);
+    expect(isDisabled(replayBtn())).toBe(false);
     fireEvent.click(replayBtn());
     expect(enterReplay).toHaveBeenCalledOnce();
   });
@@ -96,26 +108,26 @@ describe("the replay entry in the toolbar", () => {
     publishReplay(false, false);
     paint();
     expect(replayBtn()).not.toBeNull();
-    expect(replayBtn().disabled).toBe(true);
+    expect(isDisabled(replayBtn())).toBe(true);
   });
 
   it("is disabled while a session is already running", () => {
     publishReplay(true, true);
     paint();
-    expect(replayBtn().disabled).toBe(true);
+    expect(isDisabled(replayBtn())).toBe(true);
   });
 
   // No chart mounted: nothing published, so the button must not act on a cell
   // that isn't there.
   it("is disabled when the cell has published nothing", () => {
     paint();
-    expect(replayBtn().disabled).toBe(true);
+    expect(isDisabled(replayBtn())).toBe(true);
     fireEvent.click(replayBtn());
     expect(enterReplay).not.toHaveBeenCalled();
   });
 });
 
-describe("the heatmap split in the toolbar", () => {
+describe("the heatmap in the Study menu", () => {
   it("toggles the paint and opens the settings with it", () => {
     publishHeatmap(false);
     paint();
@@ -162,7 +174,7 @@ describe("the heatmap split in the toolbar", () => {
   it("shows the ON state on the face", () => {
     publishHeatmap(true);
     paint();
-    expect(heatBtn().className).toContain("seg-on");
+    expect(heatBtn().className).toMatch(/\bon\b/);
   });
 
   it("edits the view through the panel", () => {
@@ -175,34 +187,33 @@ describe("the heatmap split in the toolbar", () => {
 
   it("is disabled when the cell has published nothing", () => {
     paint();
-    expect(heatBtn().disabled).toBe(true);
-    expect(caretBtn().disabled).toBe(true);
+    expect(isDisabled(heatBtn())).toBe(true);
+    expect(isDisabled(caretBtn())).toBe(true);
   });
 });
 
-describe("the similarity search entry in the toolbar", () => {
-  const searchBtn = () =>
-    document.querySelector(".toolbar .pattern-range-toggle") as HTMLButtonElement;
+describe("the similarity search entry in the Study menu", () => {
+  const searchBtn = () => studyItem("Patterns");
 
   // The button now just opens/closes the panel — it no longer arms the drag
   // directly (that moved into the panel's own "Select range on chart"
   // control, wired through armPatternSelect/setPatternArmProvider).
   it("toggles the pattern panel open and closed, lit while open", () => {
     paint();
-    expect(searchBtn().className).not.toContain("seg-on");
+    expect(searchBtn().className).not.toMatch(/\bon\b/);
     fireEvent.click(searchBtn());
     expect(getPatternPanelState().open).toBe(true);
-    expect(searchBtn().className).toContain("seg-on");
+    expect(searchBtn().className).toMatch(/\bon\b/);
     fireEvent.click(searchBtn());
     expect(getPatternPanelState().open).toBe(false);
-    expect(searchBtn().className).not.toContain("seg-on");
+    expect(searchBtn().className).not.toMatch(/\bon\b/);
   });
 
   // The panel must open even with no eligible chart — the Presets view still
   // works without a searchable series. Only the arm action is gated.
   it("is never disabled: the panel opens regardless of chart eligibility", () => {
     paint();
-    expect(searchBtn().disabled).toBe(false);
+    expect(isDisabled(searchBtn())).toBe(false);
     fireEvent.click(searchBtn());
     expect(getPatternPanelState().open).toBe(true);
   });

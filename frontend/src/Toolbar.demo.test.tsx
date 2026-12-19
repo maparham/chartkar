@@ -4,7 +4,7 @@
 // sign-up CTAs), while write-only controls such as the price-alert button
 // (POST /api/alerts answers 401 for the demo principal) must not render.
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { installMemStorage } from "./lib/testMemStorage";
 
 installMemStorage();
@@ -47,6 +47,7 @@ describe("Toolbar demo mode", () => {
     vi.doMock("./lib/demoMode", () => ({ isDemoMode: () => true, setDemoMode: () => {} }));
     const { default: Toolbar } = await import("./Toolbar");
     render(<Toolbar {...BASE_PROPS} />);
+    fireEvent.click(document.querySelector(".toolbar .study-menu-btn")!);
     expect(screen.queryByText("Backtest")).not.toBeNull();
     expect(document.querySelector(".toolbar .alert-btn")).toBeNull();
   });
@@ -62,6 +63,7 @@ describe("Toolbar demo mode", () => {
     vi.doMock("./lib/demoMode", () => ({ isDemoMode: () => false, setDemoMode: () => {} }));
     const { default: Toolbar } = await import("./Toolbar");
     render(<Toolbar {...BASE_PROPS} />);
+    fireEvent.click(document.querySelector(".toolbar .study-menu-btn")!);
     expect(screen.queryByText("Backtest")).not.toBeNull();
     expect(document.querySelector(".toolbar .alert-btn")).not.toBeNull();
     expect(document.querySelector(".toolbar .screener-toggle")).not.toBeNull();

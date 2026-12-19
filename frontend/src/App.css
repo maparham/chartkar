@@ -17,7 +17,7 @@
   padding: 4px 10px; background: var(--surface); border-bottom: 1px solid var(--border); font-size: 13px;
   /* nowrap: the toolbar is a single row, always. Controls fold in steps
      instead of wrapping to a second row: lib/toolbarSqueeze.ts measures the
-     fit and sets [data-sq1..3] (see the rules near .periods). */
+     fit and sets [data-sq1..3] (search for data-sq). */
   /* Clip on X only: below the collapse point the fixed-width controls would
      otherwise poke past the viewport and hand the whole document a horizontal
      scrollbar. `clip` (not hidden/auto) is the one value that keeps Y visible,
@@ -3167,24 +3167,6 @@
 .seg button.golive-pos:not(.seg-on) .golive-glyph { color: var(--text-dim); }
 .seg button.golive-pos:not(.seg-on):hover .golive-glyph { color: var(--text); }
 
-/* Rule-proximity heatmap: a split control in the toolbar (it was chart furniture
-   pinned over the price axis). The face toggles the paint, the caret opens the
-   settings — same shape as the snapshot split beside it. */
-.toolbar .heatmap-split { display: flex; gap: 0; align-items: stretch; position: relative; }
-/* Trimmed right padding so the caret sits beside the word rather than floating
-   away from it — the pair should read as one control, like the Template menu
-   button. .anchor-btn in the selectors: `.toolbar .anchor-btn` is defined later
-   with equal specificity, so without it these paddings lose the cascade. */
-.toolbar .anchor-btn.heatmap-toggle {
-  border-radius: 6px 0 0 6px; padding-right: 4px;
-  display: inline-flex; align-items: center; gap: 6px;
-}
-/* ON states for the heatmap face and the Patterns toggle: see the shared
-   `.study-modes .anchor-btn.seg-on` rule (one muted look for all four modes). */
-.toolbar .anchor-btn.heatmap-caret {
-  border-radius: 0 6px 6px 0; padding: 5px 3px;
-  display: inline-flex; align-items: center;
-}
 /* The dropdown supplies the surface, border and radius, so the panel inside is
    layout only — otherwise it draws a second box within the first. */
 .heatmap-dropdown { padding: 10px 12px; }
@@ -4245,18 +4227,12 @@
 /* Selected timeframe: monochrome gray fill (toolbar stays black/white/gray), not
    the blue accent — matches the borderless .menu/.scale active state. */
 .periods button.on { background: var(--hover-strong); color: var(--text); }
-/* Tight toolbar: collapse the quick-bar to just the active interval + caret
-   (TV-style). Every interval stays reachable through the caret dropdown, and
-   with .toolbar on nowrap this is what absorbs the missing width instead of a
-   second row. Direct-child only: the caret's own tooltip-trigger inside
+/* Last fold step (lib/toolbarSqueeze.ts): collapse the quick-bar to just the
+   active interval + caret (TV-style). It goes last because the timeframes are
+   the most used control here. Every interval stays reachable through the caret
+   dropdown. Direct-child only: the caret's own tooltip-trigger inside
    .interval-menu must not match (it is never .on while closed). */
-.toolbar[data-sq1] .periods > .tooltip-trigger:has(> button:not(.on)) { display: none; }
-/* Tighter still: drop the study-mode button labels (Replay / Heatmap /
-   Backtest) to icon-only — their tooltips carry the names. Heatmap's grid icon
-   exists only for this state, so it's hidden until the labels go. */
-.toolbar .heatmap-ic { display: none; }
-.toolbar[data-sq2] .tb-label { display: none; }
-.toolbar[data-sq2] .heatmap-ic { display: block; }
+.toolbar[data-sq3] .periods > .tooltip-trigger:has(> button:not(.on)) { display: none; }
 
 .menu { position: relative; }
 /* TradingView-style: borderless, transparent; subtle gray rounded highlight on
@@ -4838,13 +4814,15 @@
 .toolbar .study-modes .anchor-btn.seg-on:hover:not(:disabled) {
   background: var(--hover-strong); color: var(--accent);
 }
-/* Tight-bar triggers (Study, Panels): hidden until the container query below
-   swaps them in for the inline controls. */
-/* Specificity note: `.menu > .tooltip-trigger > button` sets display on every
+/* The Study menu is always shown (Replay, Patterns, Backtest and Heatmap are
+   rarely used, so they have no inline buttons). The Panels trigger stays hidden
+   until fold step 2 swaps it in for the inline panel toggles.
+   Specificity note: `.menu > .tooltip-trigger > button` sets display on every
    menu trigger, so these need the wrapper class to win. */
-.toolbar .study-modes .study-menu-btn,
+.toolbar .study-modes .study-menu-btn { display: inline-flex; align-items: center; gap: 6px; }
 .toolbar .panels-cluster .panels-menu-btn { display: none; align-items: center; gap: 6px; }
-.toolbar .study-menu-btn .tb-label { display: inline; }
+/* Fold step 1: the Study trigger drops its word; the icon and tooltip remain. */
+.toolbar[data-sq1] .study-menu-btn .tb-label { display: none; }
 .toolbar .study-menu-btn .tb-caret,
 .toolbar .panels-menu-btn .tb-caret { color: var(--text-dim); font-size: 10px; }
 .toolbar .panels-menu-btn { position: relative; padding: 5px 6px 5px 8px; }
@@ -4869,13 +4847,9 @@
   font-size: 9.5px; font-weight: 700; line-height: 1; letter-spacing: 0;
   pointer-events: none;
 }
-/* Tightest bars: each group folds into its menu. After the label-drop (step 2),
-   so the bar degrades in steps: labels first, then the groups. */
-.toolbar[data-sq3] .study-modes .study-inline,
-.toolbar[data-sq3] .study-modes .backtest { display: none; }
-.toolbar[data-sq3] .panels-cluster .panel-toggles { display: none; }
-.toolbar[data-sq3] .study-modes .study-menu-btn,
-.toolbar[data-sq3] .panels-cluster .panels-menu-btn { display: inline-flex; }
+/* Fold step 2: the panel toggles fold into the Panels menu. */
+.toolbar[data-sq2] .panels-cluster .panel-toggles { display: none; }
+.toolbar[data-sq2] .panels-cluster .panels-menu-btn { display: inline-flex; }
 /* Trigger button: icon + label + caret inline (the icon inherits the dimmed/
    accent treatment from .tmpl-ic; caret matches the symbol button's). */
 .toolbar .tmpl-menu button { display: inline-flex; align-items: center; gap: 6px; }
@@ -4921,13 +4895,6 @@
 /* Crosshair cue while picking an AVWAP anchor bar. */
 .anchoring, .anchoring canvas { cursor: crosshair !important; }
 
-.backtest { display: inline-flex; align-items: center; gap: 8px; }
-/* The Backtest trigger is a standard `.anchor-btn` (see Toolbar) with an icon +
-   text label; only the icon/label row layout is bespoke. */
-.backtest-toggle { display: inline-flex; align-items: center; gap: 6px; }
-/* Replay's trigger shares the same icon + label row. */
-.replay-toggle, .toolbar .pattern-range-toggle {
-  display: inline-flex; align-items: center; gap: 6px; }
 .bt-summary {
   display: inline-flex; align-items: center; gap: 10px; font-size: 12px;
   color: var(--text-dim); font-variant-numeric: tabular-nums;
@@ -7046,8 +7013,7 @@ span.bt-leg-short { color: var(--neg); }
 .pattern-panel-save-input { width: 130px; padding: 3px 6px; font: inherit; color: var(--text);
   background: var(--input-bg); border: 1px solid var(--border); border-radius: 4px; }
 /* The switcher's ON state and the select-range/save-as-preset buttons all get
-   the muted gray treatment — the same quiet fill the toolbar's own
-   .pattern-range-toggle.seg-on uses (see below) — never the generic
+   the muted gray treatment (the toolbar's quiet toggle fill), never the generic
    accent-blue .seg button.seg-on: these are quiet toggles, not the heatmap's
    persistent-paint ON state. */
 .pattern-panel .seg button.seg-on { background: var(--hover-strong); color: var(--accent); }
