@@ -24,12 +24,24 @@ export function endOfDay(now: number): number {
   return d.getTime();
 }
 
+// `now` plus whole calendar months, same local time. Clamps to the last day of
+// the target month (31 Jan + 1 month = 28/29 Feb, not 2/3 Mar).
+export function addMonths(now: number, months: number): number {
+  const d = new Date(now);
+  const day = d.getDate();
+  d.setDate(1);
+  d.setMonth(d.getMonth() + months);
+  const last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+  d.setDate(Math.min(day, last));
+  return d.getTime();
+}
+
 // Expiration options shown in the per-alert modal dropdown, TradingView-style:
 // open-ended ("Won't expire"), end of day, quick durations, and a custom date.
 // Each non-custom option carries the concrete expiry (ms) it resolves to at `now`.
 export type ExpiryOption =
   | { id: "open"; label: string; expiresAt: null }
-  | { id: "eod" | "1h" | "1w"; label: string; expiresAt: number }
+  | { id: "eod" | "1h" | "1w" | "1M" | "3M" | "6M" | "1y"; label: string; expiresAt: number }
   | { id: "custom"; label: string };
 
 export function expiryOptions(now: number): ExpiryOption[] {
@@ -38,12 +50,16 @@ export function expiryOptions(now: number): ExpiryOption[] {
     { id: "eod", label: "End of day", expiresAt: endOfDay(now) },
     { id: "1h", label: "1 hour", expiresAt: now + 60 * 60 * 1000 },
     { id: "1w", label: "1 week", expiresAt: now + 7 * 24 * 60 * 60 * 1000 },
+    { id: "1M", label: "1 month", expiresAt: addMonths(now, 1) },
+    { id: "3M", label: "3 months", expiresAt: addMonths(now, 3) },
+    { id: "6M", label: "6 months", expiresAt: addMonths(now, 6) },
+    { id: "1y", label: "1 year", expiresAt: addMonths(now, 12) },
     { id: "custom", label: "Custom date" },
   ];
 }
 
 // Which dropdown option a concrete expiry corresponds to. A timestamp within a
-// minute of a preset (end of day / 1h / 1w) selects that preset; null is
+// minute of a preset (end of day / 1h / 1w / months / 1y) selects that preset; null is
 // open-ended; anything else is a custom date.
 export function matchExpiryOption(expiresAt: number | null, now: number): ExpiryOption["id"] {
   if (expiresAt == null) return "open";

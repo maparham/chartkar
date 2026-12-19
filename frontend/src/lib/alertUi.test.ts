@@ -5,6 +5,7 @@ import {
   endOfDay,
   expiryOptions,
   matchExpiryOption,
+  addMonths,
 } from "./alertUi";
 
 const MIN = 60_000;
@@ -74,5 +75,17 @@ describe("matchExpiryOption", () => {
   });
   it("an unrecognized timestamp → custom", () => {
     expect(matchExpiryOption(now + 3 * DAY, now)).toBe("custom");
+  });
+});
+
+describe("addMonths", () => {
+  it("keeps the local day and time", () => {
+    const now = new Date(2026, 11, 19, 12, 29).getTime();
+    expect(new Date(addMonths(now, 1))).toEqual(new Date(2027, 0, 19, 12, 29));
+    expect(new Date(addMonths(now, 12))).toEqual(new Date(2027, 11, 19, 12, 29));
+  });
+  it("clamps to the end of a shorter month", () => {
+    const now = new Date(2027, 0, 31, 9, 0).getTime();
+    expect(new Date(addMonths(now, 1))).toEqual(new Date(2027, 1, 28, 9, 0));
   });
 });
