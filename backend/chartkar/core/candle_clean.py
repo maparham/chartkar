@@ -29,6 +29,7 @@ reads the store into numpy and uses repair_stale_arrays.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
@@ -207,3 +208,92 @@ def repair_stale_arrays(
             ohlc[i, 0], ohlc[i, 1], ohlc[i, 2] = new.open, new.high, new.low
             repaired += 1
     return repaired
+
+
+# ---------------------------------------------------------------------------
+# Split adjustment of unadjusted history.
+#
+# Some brokers never back-adjust for a split, and our store keeps whatever bars
+# it got before the split even when the broker does adjust later. Capital's
+# SNDK (8:1 on 2026-11-20) reads 746 on the 19th and 80 on the 20th. The fix
+# is the usual one: divide every price before the split by the ratio (and
+# multiply volume by it), so the series is continuous at today's prices.
+#
+# The split list alone does not say whether a series needs it: a broker that
+# already adjusted would be divided twice. So the bars decide. Near the split
+# date, find the close-to-close step that comes nearest the ratio; when it is
+# nearer the ratio than to no move at all (and within _ADJ_TOL of it), the
+# bars before that step are unadjusted. A real one-bar move as large as the
+# square root of the ratio (2.8x for 8:1) is what it would take to fool it.
+
+ADJ_RANGE_S = 10 * 86_400  # wide enough for a WEEK bar on each side
+_ADJ_TOL = 1.6
+
+
+def split_boundary(bars: Sequence[Candle], split: Split) -> int | None:
+    """Where an unadjusted series jumps at `split`. `bars` are ascending and
+    should cover ADJ_RANGE_S on each side of the split.
+
+    Returns the timestamp of the first bar at post-split prices when the bars
+    before it need dividing by the ratio; 0 when the series has no such jump
+    (already adjusted); None when the bars do not reach both sides of the split
+    yet, so no answer is possible."""
+    if split.ratio <= 0 or split.ratio == 1:
+        return 0
+    lo, hi = split.ts - ADJ_RANGE_S, split.ts + ADJ_RANGE_S
+    near = [b for b in bars if lo <= int(b.time.timestamp()) <= hi]
+    stamps = [int(b.time.timestamp()) for b in near]
+    if not any(t <= split.ts - 86_400 for t in stamps) or not any(t >= split.ts for t in stamps):
+        return None
+    want = math.log(split.ratio)
+    best: tuple[float, int] | None = None
+    for a, b in zip(near, near[1:]):
+        if a.close <= 0 or b.close <= 0:
+            continue
+        step = math.log(a.close / b.close)
+        miss = abs(step - want)
+        if miss < abs(step) and miss <= math.log(_ADJ_TOL) and (best is None or miss < best[0]):
+            best = (miss, int(b.time.timestamp()))
+    return best[1] if best else 0
+
+
+def adjust_for_splits(
+    bars: Sequence[Candle], boundaries: Sequence[tuple[int, float]]
+) -> list[Candle]:
+    """Divide each bar's prices by the ratio of every boundary after it, and
+    multiply its volume by the same. `boundaries` are (first post-split bar
+    ts, ratio) pairs from split_boundary."""
+    if not boundaries:
+        return list(bars)
+    out: list[Candle] = []
+    for bar in bars:
+        t = int(bar.time.timestamp())
+        f = 1.0
+        for b_ts, ratio in boundaries:
+            if t < b_ts:
+                f *= ratio
+        if f == 1.0:
+            out.append(bar)
+        else:
+            out.append(replace(
+                bar, open=bar.open / f, high=bar.high / f, low=bar.low / f,
+                close=bar.close / f, volume=bar.volume * f,
+            ))
+    return out
+
+
+def adjust_arrays(
+    ts: np.ndarray, ohlc: np.ndarray, splits: Sequence[Split]
+) -> list[tuple[int, float]]:
+    """The same adjustment on raw (ts, [open, high, low, close]) arrays, in
+    place, with each boundary found from the arrays themselves. Returns the
+    boundaries applied."""
+    applied: list[tuple[int, float]] = []
+    for s in splits:
+        i, j = np.searchsorted(ts, [s.ts - ADJ_RANGE_S, s.ts + ADJ_RANGE_S], side="left")
+        near = [_candle(ts[k], ohlc[k]) for k in range(i, min(j + 1, len(ts)))]
+        b = split_boundary(near, s)
+        if b:
+            ohlc[ts < b] /= s.ratio
+            applied.append((b, s.ratio))
+    return applied

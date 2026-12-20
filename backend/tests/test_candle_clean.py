@@ -1,14 +1,20 @@
 # backend/tests/test_candle_clean.py
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime, timezone
 
 import pytest
 
+import numpy as np
+
 from chartkar.core.candle_clean import (
     Split,
+    adjust_arrays,
+    adjust_for_splits,
     needs_prev,
     repair_stale_prints,
+    split_boundary,
     suspect_indices,
 )
 from chartkar.core.models import Candle
@@ -186,3 +192,71 @@ def test_array_repair_leaves_gaps_and_crypto_alone():
     ts, ohlc = _arrays(_bkng_days())
     assert repair_stale_arrays(ts, ohlc, [], res_seconds=DAY, allow_threshold=False) == 0
     assert ohlc[1][0] == 4187.5
+
+
+# Real Capital.com SNDK daily bars (bid) around the 2026-11-20 8:1 split, which
+# Capital never back-adjusted: 746 on the 19th, 80 at the close of the 20th.
+SNDK_SPLIT = Split(ts=1795185000, ratio=8.0)
+_SNDK = [
+    (1794528000, 954.79, 965.99, 848.22, 872.73),
+    (1794787200, 875.75, 876.89, 795.01, 812.06),
+    (1794873600, 812.06, 851.46, 749.17, 836.75),
+    (1794960000, 836.39, 844.38, 753.6, 781.76),
+    (1795046400, 781.76, 845.88, 742.04, 746.32),
+    (1795132800, 746.48, 749.3, 78.22, 80.56),
+    (1795392000, 83.51, 100.4, 81.22, 87.92),
+    (1795478400, 87.89, 89.92, 74.78, 77.05),
+    (1795564800, 77.05, 77.6, 66.92, 74.52),
+]
+
+
+def _sndk() -> list[Candle]:
+    return [_bar(t, o, h, lo, c) for t, o, h, lo, c in _SNDK]
+
+
+def test_unadjusted_series_jumps_at_the_split_day():
+    assert split_boundary(_sndk(), SNDK_SPLIT) == 1795132800
+
+
+def test_adjusted_series_needs_nothing():
+    adjusted = adjust_for_splits(_sndk(), [(1795132800, 8.0)])
+    assert split_boundary(adjusted, SNDK_SPLIT) == 0
+
+
+def test_series_that_stops_before_the_split_is_undecided():
+    assert split_boundary(_sndk()[:5], SNDK_SPLIT) is None
+    assert split_boundary(_sndk()[5:], SNDK_SPLIT) is None
+
+
+def test_bkng_adjusted_history_with_a_stale_open_is_not_scaled():
+    assert split_boundary(_bkng_days(), BKNG_SPLIT) == 0
+
+
+def test_adjust_divides_prices_and_multiplies_volume_before_the_boundary():
+    bars = [replace(b, volume=100.0) for b in _sndk()]
+    out = adjust_for_splits(bars, [(1795132800, 8.0)])
+    assert out[4].close == pytest.approx(746.32 / 8)
+    assert out[4].high == pytest.approx(845.88 / 8)
+    assert out[4].volume == 800.0
+    assert out[5:] == bars[5:]
+    # The split-day bar is then a stale print the existing repair fixes.
+    fixed, repairs = repair_stale_prints(out, [SNDK_SPLIT], res_seconds=DAY)
+    assert [r.index for r in repairs] == [5]
+    assert fixed[5].open == pytest.approx(746.32 / 8)
+    assert fixed[5].high == pytest.approx(746.32 / 8)
+
+
+def test_two_splits_compound():
+    bars = [_bar(0, 800, 800, 800, 800), _bar(DAY, 100, 100, 100, 100),
+            _bar(2 * DAY, 50, 50, 50, 50)]
+    out = adjust_for_splits(bars, [(DAY, 8.0), (2 * DAY, 2.0)])
+    assert [b.close for b in out] == [50, 50, 50]
+
+
+def test_adjust_arrays_matches_candles():
+    ts = np.array([t for t, *_ in _SNDK], dtype=np.int64)
+    ohlc = np.array([row[1:] for row in _SNDK], dtype=np.float64)
+    applied = adjust_arrays(ts, ohlc, [SNDK_SPLIT])
+    assert applied == [(1795132800, 8.0)]
+    want = adjust_for_splits(_sndk(), applied)
+    assert np.allclose(ohlc[:, 3], [b.close for b in want])

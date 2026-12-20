@@ -1,11 +1,15 @@
-"""The candle cache's read-time repair: stale pre-split prints (see
-core/candle_clean.py), installed on CANDLE_CACHE at startup so every reader
+"""The candle cache's read-time repair: split adjustment of unadjusted
+history and stale pre-split prints (see core/candle_clean.py), installed on CANDLE_CACHE at startup so every reader
 of window()/recent() gets it: the chart routes, derived timeframes (they fold
 cache reads), the live stream seeds, backtests and the agent tools. Pattern
 search reads the sqlite store directly and repairs its own arrays with the
 same rules (pattern_series.py); install() hands it the split list.
 
-On top of the pure repair, two things need I/O:
+On top of the pure repair, three things need I/O:
+
+- The bars around a split, read from the store, to tell whether this series
+  was left unadjusted (it jumps by the ratio there). The answer is memoized
+  per series and split once the store reaches both sides of the split.
 
 - The previous bar, when a window starts exactly on the bad bar (a scroll-back
   page or a recent(n) can), read from the store.
@@ -18,6 +22,7 @@ On top of the pure repair, two things need I/O:
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 from collections.abc import Awaitable, Callable
@@ -27,10 +32,13 @@ from typing import Protocol
 
 from chartkar.core.candle_cache import CandleCache, CandleKey
 from chartkar.core.candle_clean import (
+    ADJ_RANGE_S,
     NO_THRESHOLD_BROKERS,
     Split,
+    adjust_for_splits,
     needs_prev,
     repair_stale_prints,
+    split_boundary,
     suspect_indices,
 )
 from chartkar.core.models import Candle, Resolution
@@ -39,6 +47,9 @@ log = logging.getLogger(__name__)
 
 _REBUILD_FROM = {Resolution.DAY.value: Resolution.HOUR, Resolution.WEEK.value: Resolution.HOUR}
 _REBUILD_CLOSE_TOL = 0.02
+# A read never waits longer than this for Yahoo's split list. A slow first
+# lookup still lands in the cache for the next read.
+_SPLITS_WAIT_S = 2.0
 
 FetchFiner = Callable[[CandleKey, str, int, int], Awaitable[list[Candle]]]
 
@@ -60,6 +71,42 @@ def make_repair_hook(
 ):
     rebuilt: dict[tuple[CandleKey, int], Candle] = {}
     logged: set[tuple[CandleKey, int]] = set()
+    # (series, split ts) -> first post-split bar ts, or 0 for "no adjustment".
+    boundaries: dict[tuple[CandleKey, int], int] = {}
+
+    async def listed_splits(epic: str) -> list[Split]:
+        try:
+            return await asyncio.wait_for(splits.get(epic), _SPLITS_WAIT_S)
+        except Exception as e:  # noqa: BLE001 - no list means no adjustment
+            log.info("split list for %s unavailable: %s", epic, e)
+            return []
+
+    async def adjustments(
+        key: CandleKey, bars: list[Candle], listed: list[Split]
+    ) -> list[tuple[int, float]]:
+        first = _ts(bars[0])
+        out: list[tuple[int, float]] = []
+        for s in listed:
+            if s.ts + ADJ_RANGE_S < first:
+                continue  # the window starts after any jump this split made
+            b = boundaries.get((key, s.ts))
+            if b is None:
+                lo, hi = s.ts - ADJ_RANGE_S, s.ts + ADJ_RANGE_S
+                near = {_ts(c): c for c in await cache.bars_between(key, lo, hi)}
+                near.update((_ts(c), c) for c in bars if lo <= _ts(c) <= hi)
+                b = split_boundary([near[t] for t in sorted(near)], s)
+                if b is None:
+                    continue  # the store does not reach both sides yet
+                boundaries[(key, s.ts)] = b
+                if b:
+                    log.warning(
+                        "adjusting %s for split %g:1 before %s",
+                        "/".join(key), s.ratio,
+                        datetime.fromtimestamp(b, tz=timezone.utc).strftime("%Y-%m-%d %H:%M"),
+                    )
+            if b:
+                out.append((b, s.ratio))
+        return out
 
     async def rebuild(
         key: CandleKey, res_seconds: int, bar: Candle, before: Candle | None,
@@ -97,10 +144,14 @@ def make_repair_hook(
         return out
 
     async def hook(key: CandleKey, res_seconds: int, bars: list[Candle]) -> list[Candle]:
+        listed = await listed_splits(key[1])
+        adj = await adjustments(key, bars, listed) if listed else []
+        bars = adjust_for_splits(bars, adj)
         prev = await cache.bar_before(key, _ts(bars[0])) if needs_prev(bars) else None
+        if prev is not None:
+            prev = adjust_for_splits([prev], adj)[0]
         if not suspect_indices(bars, prev):
             return bars
-        listed = await splits.get(key[1])
         allow_threshold = key[0] not in NO_THRESHOLD_BROKERS
         out, repairs = repair_stale_prints(
             bars, listed, res_seconds=res_seconds, prev=prev, allow_threshold=allow_threshold,

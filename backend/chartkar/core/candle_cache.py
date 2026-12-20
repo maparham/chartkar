@@ -127,6 +127,10 @@ class CandleCache:
             log.exception("candle repair failed for %s; serving raw bars", _key_label(key))
             return bars
 
+    async def bars_between(self, key: CandleKey, from_ts: int, to_ts: int) -> list[Candle]:
+        """Stored bars with from_ts <= ts <= to_ts, ascending, unrepaired."""
+        return await self._db(self._read_window, key, from_ts, to_ts)
+
     async def bar_before(self, key: CandleKey, ts: int) -> Candle | None:
         """The stored closed bar just before `ts`, or None."""
         rows = await self._db(self._read_back, key, 1, ts)

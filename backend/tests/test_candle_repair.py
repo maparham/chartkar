@@ -129,11 +129,62 @@ def test_window_starting_on_the_stale_bar_reads_the_previous_bar(tmp_path):
     assert out[0].open == 167.5  # threshold rule, prev close from the store
 
 
-def test_clean_series_never_asks_for_splits(tmp_path):
-    _, fs, _, hook = _hook(tmp_path)
+def test_clean_series_comes_back_unchanged(tmp_path):
+    _, _, _, hook = _hook(tmp_path)
     clean = [_days()[0], _days()[2]]
     assert asyncio.run(hook(KEY, DAY, clean)) == clean
-    assert fs.calls == []
+
+
+SNDK_KEY = ("capital-live", "SNDK", "DAY", "bid")
+SNDK_SPLIT = Split(ts=1795185000, ratio=8.0)
+T_NOV19, T_NOV20, T_NOV23 = 1795046400, 1795132800, 1795392000
+
+
+def _sndk_days() -> list[Candle]:
+    return [
+        _bar(1794960000, 836.39, 844.38, 753.6, 781.76, 100.0),
+        _bar(T_NOV19, 781.76, 845.88, 742.04, 746.32, 100.0),
+        _bar(T_NOV20, 746.48, 749.3, 78.22, 80.56, 100.0),
+        _bar(T_NOV23, 83.51, 100.4, 81.22, 87.92, 100.0),
+    ]
+
+
+def _sndk_hook(tmp_path):
+    return _hook(tmp_path, splits=(SNDK_SPLIT,), finer=FakeFiner([]),
+                 now=T_NOV23 + 30 * DAY)
+
+
+def test_unadjusted_history_is_scaled_down(tmp_path):
+    _, _, _, hook = _sndk_hook(tmp_path)
+    out = asyncio.run(hook(SNDK_KEY, DAY, _sndk_days()))
+    assert out[1].close == 746.32 / 8 and out[1].volume == 800.0
+    # The split day's stale open is then repaired against the scaled close.
+    assert out[2].open == 746.32 / 8 and out[2].close == 80.56
+    assert out[3] == _sndk_days()[3]
+
+
+def test_window_before_the_split_is_scaled_from_the_store(tmp_path):
+    cache, _, _, hook = _sndk_hook(tmp_path)
+    cache._store_closed(SNDK_KEY, _sndk_days(), cutoff_ts=T_NOV23 + 30 * DAY)
+    out = asyncio.run(hook(SNDK_KEY, DAY, _sndk_days()[:2]))
+    assert [b.close for b in out] == [781.76 / 8, 746.32 / 8]
+
+
+def test_window_before_the_split_stays_raw_until_the_store_has_both_sides(tmp_path):
+    _, _, _, hook = _sndk_hook(tmp_path)
+    pre = _sndk_days()[:2]
+    assert asyncio.run(hook(SNDK_KEY, DAY, pre)) == pre
+
+
+def test_window_after_the_split_never_reads_the_store(tmp_path):
+    cache, _, _, hook = _sndk_hook(tmp_path)
+    later = [_bar(T_NOV23 + 20 * DAY, 90, 91, 89, 90)]
+
+    async def boom(*a):
+        raise AssertionError("store read")
+
+    cache.bars_between = boom  # type: ignore[method-assign]
+    assert asyncio.run(hook(SNDK_KEY, DAY, later)) == later
 
 
 def test_crypto_brokers_skip_the_threshold_rule(tmp_path):

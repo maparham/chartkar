@@ -21,7 +21,13 @@ import numpy as np
 
 from chartkar.config import settings
 from chartkar.core.candle_aggregate import _WEEK, DERIVED, BucketRule, bucket_open
-from chartkar.core.candle_clean import NO_THRESHOLD_BROKERS, Split, repair_stale_arrays
+from chartkar.core.candle_clean import (
+    ADJ_RANGE_S,
+    NO_THRESHOLD_BROKERS,
+    Split,
+    adjust_arrays,
+    repair_stale_arrays,
+)
 from chartkar.core.models import Resolution
 from chartkar.core.pattern_scan import prefix_sums
 
@@ -126,16 +132,20 @@ class PatternSeriesCache:
         self._splits_for = splits_for
 
     def _repair(self, key: CandleKey, ts: np.ndarray, ohlc: np.ndarray,
-                prev_close: float | None = None) -> None:
-        """Stale pre-split prints, fixed on the RAW prices before folding and
-        centring, as the candle cache's read-time hook fixes what the chart
-        sees (core/candle_clean.py). The store keeps the broker's bars."""
+                prev_close: float | None = None, *, adjust: bool = False) -> None:
+        """Split adjustment (whole series only: it needs both sides of the
+        split) and stale pre-split prints, fixed on the RAW prices before
+        folding and centring, as the candle cache's read-time hook fixes what
+        the chart sees (core/candle_clean.py). The store keeps the broker's bars."""
         try:
             res_seconds = Resolution(key[2]).seconds
         except ValueError:
             res_seconds = 60
+        splits = self._splits_for(key[1])
+        if adjust and splits:
+            adjust_arrays(ts, ohlc, splits)
         repair_stale_arrays(
-            ts, ohlc, self._splits_for(key[1]), res_seconds=res_seconds,
+            ts, ohlc, splits, res_seconds=res_seconds,
             prev_close=prev_close, allow_threshold=key[0] not in NO_THRESHOLD_BROKERS,
         )
 
@@ -185,6 +195,10 @@ class PatternSeriesCache:
         CLOSED bars (ts < the forming bar's open), so the newest cached bar's
         OHLC never changes under us. If forming bars were ever written, this
         would have to re-read the last bar and drop the cached copy of it."""
+        # Bars near a split can turn out to need the older bars adjusted,
+        # which an append cannot do: reload the whole series instead.
+        if any(s.ts + ADJ_RANGE_S > after_ts for s in self._splits_for(key[1])):
+            return None
         with contextlib.closing(self._connect()) as con:
             rows = con.execute(
                 "SELECT ts, open, high, low, close FROM bars"
@@ -268,7 +282,7 @@ class PatternSeriesCache:
             return None
         arr = np.asarray(rows, dtype=np.float64)
         ts = arr[:, 0].astype(np.int64)
-        self._repair(key, ts, arr[:, 1:5])  # a view: repairs arr in place
+        self._repair(key, ts, arr[:, 1:5], adjust=True)  # a view: repairs arr in place
         if rule is not None:
             ts, arr = fold_arrays(ts, arr[:, 1:5], rule)
             arr = np.concatenate([ts[:, None].astype(np.float64), arr], axis=1)
