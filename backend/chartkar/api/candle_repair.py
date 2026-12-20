@@ -47,6 +47,9 @@ log = logging.getLogger(__name__)
 
 _REBUILD_FROM = {Resolution.DAY.value: Resolution.HOUR, Resolution.WEEK.value: Resolution.HOUR}
 _REBUILD_CLOSE_TOL = 0.02
+# A rebuilt bar may reach past the clamped one (the clamp loses the real
+# extreme), but not by this much: that is an unadjusted hour, not a trade.
+_REBUILD_MAX_STRETCH = 1.25
 # A read never waits longer than this for Yahoo's split list. A slow first
 # lookup still lands in the cache for the next read.
 _SPLITS_WAIT_S = 2.0
@@ -140,6 +143,12 @@ def make_repair_hook(
             high=max(p.high for p in parts),
             low=min(p.low for p in parts),
         )
+        # Hours still at the old price (a series whose split could not be
+        # placed) would put the stale print straight back: keep the clamp.
+        if out.high > bar.high * _REBUILD_MAX_STRETCH or out.low * _REBUILD_MAX_STRETCH < bar.low:
+            log.info("split-day rebuild of %s @%d stretched the bar; kept the clamp",
+                     "/".join(key), t)
+            return bar
         rebuilt[(key, t)] = out
         return out
 

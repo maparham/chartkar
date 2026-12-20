@@ -260,3 +260,15 @@ def test_adjust_arrays_matches_candles():
     assert applied == [(1795132800, 8.0)]
     want = adjust_for_splits(_sndk(), applied)
     assert np.allclose(ohlc[:, 3], [b.close for b in want])
+
+
+def test_hours_that_start_on_the_split_day_still_find_the_jump():
+    # Capital's hosted SNDK hours begin at 2026-11-20 00:00, still at the old
+    # price; 02:00 is the first post-split print.
+    t0 = 1795132800
+    hours = [
+        _bar(t0, 746.48, 749.3, 733.21, 734.77),
+        _bar(t0 + 2 * 3600, 91.84, 91.84, 91.84, 91.84),
+        _bar(t0 + 9 * 3600, 90.17, 90.71, 87.77, 88.43),
+    ]
+    assert split_boundary(hours, SNDK_SPLIT) == t0 + 2 * 3600

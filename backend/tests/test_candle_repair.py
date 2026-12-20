@@ -199,3 +199,15 @@ def test_rebuild_repairs_a_raw_stale_hour_it_is_handed(tmp_path):
     _, _, _, hook = _hook(tmp_path, splits=(), finer=FakeFiner(raw))
     b = asyncio.run(hook(KEY, DAY, _days()))[1]
     assert (b.open, b.high, b.low) == (167.5, 176.825, 166.295)
+
+
+def test_rebuild_from_unadjusted_hours_keeps_the_clamp(tmp_path):
+    # Hours still at the old price must not put the 749 high back.
+    hours = [
+        _bar(T_NOV20, 746.48, 749.3, 733.21, 734.77),
+        _bar(T_NOV20 + 15 * 3600, 88.52, 89.16, 79.48, 80.56),
+    ]
+    _, _, _, hook = _hook(tmp_path, splits=(SNDK_SPLIT,), finer=FakeFiner(hours),
+                          now=T_NOV23 + 30 * DAY)
+    out = asyncio.run(hook(SNDK_KEY, DAY, _sndk_days()))
+    assert out[2].high == 746.32 / 8

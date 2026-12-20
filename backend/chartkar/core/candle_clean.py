@@ -235,16 +235,19 @@ def split_boundary(bars: Sequence[Candle], split: Split) -> int | None:
     should cover ADJ_RANGE_S on each side of the split.
 
     Returns the timestamp of the first bar at post-split prices when the bars
-    before it need dividing by the ratio; 0 when the series has no such jump
-    (already adjusted); None when the bars do not reach both sides of the split
-    yet, so no answer is possible."""
+    before it need dividing by the ratio. A jump that matches is enough on its
+    own: Capital's SNDK hours start on the split day itself, with a 00:00 bar
+    at the old price and the next one at the new price. Otherwise 0 when the
+    bars reach both sides of the split and never jump (already adjusted), and
+    None when they do not, so no answer is possible yet."""
     if split.ratio <= 0 or split.ratio == 1:
         return 0
     lo, hi = split.ts - ADJ_RANGE_S, split.ts + ADJ_RANGE_S
     near = [b for b in bars if lo <= int(b.time.timestamp()) <= hi]
     stamps = [int(b.time.timestamp()) for b in near]
-    if not any(t <= split.ts - 86_400 for t in stamps) or not any(t >= split.ts for t in stamps):
-        return None
+    both_sides = any(t <= split.ts - 86_400 for t in stamps) and any(
+        t >= split.ts for t in stamps
+    )
     want = math.log(split.ratio)
     best: tuple[float, int] | None = None
     for a, b in zip(near, near[1:]):
@@ -254,7 +257,9 @@ def split_boundary(bars: Sequence[Candle], split: Split) -> int | None:
         miss = abs(step - want)
         if miss < abs(step) and miss <= math.log(_ADJ_TOL) and (best is None or miss < best[0]):
             best = (miss, int(b.time.timestamp()))
-    return best[1] if best else 0
+    if best:
+        return best[1]
+    return 0 if both_sides else None
 
 
 def adjust_for_splits(
