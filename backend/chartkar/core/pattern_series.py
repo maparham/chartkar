@@ -143,7 +143,7 @@ class PatternSeriesCache:
             res_seconds = 60
         splits = self._splits_for(key[1])
         if adjust and splits:
-            adjust_arrays(ts, ohlc, splits)
+            adjust_arrays(ts, ohlc, splits, res_seconds)
         repair_stale_arrays(
             ts, ohlc, splits, res_seconds=res_seconds,
             prev_close=prev_close, allow_threshold=key[0] not in NO_THRESHOLD_BROKERS,
@@ -197,7 +197,7 @@ class PatternSeriesCache:
         would have to re-read the last bar and drop the cached copy of it."""
         # Bars near a split can turn out to need the older bars adjusted,
         # which an append cannot do: reload the whole series instead.
-        if any(s.ts + ADJ_RANGE_S > after_ts for s in self._splits_for(key[1])):
+        if any(s.ts + ADJ_RANGE_S + _WEEK > after_ts for s in self._splits_for(key[1])):
             return None
         with contextlib.closing(self._connect()) as con:
             rows = con.execute(

@@ -230,9 +230,18 @@ ADJ_RANGE_S = 10 * 86_400  # wide enough for a WEEK bar on each side
 _ADJ_TOL = 1.6
 
 
-def split_boundary(bars: Sequence[Candle], split: Split) -> int | None:
+def adj_range(res_seconds: int) -> int:
+    """How far on each side of a split to look. One whole bar more than
+    ADJ_RANGE_S, since a bar is stamped at its open: a WEEK bar that ends
+    days before the split opens more than a week before it."""
+    return ADJ_RANGE_S + max(res_seconds, 0)
+
+
+def split_boundary(
+    bars: Sequence[Candle], split: Split, res_seconds: int = 86_400
+) -> int | None:
     """Where an unadjusted series jumps at `split`. `bars` are ascending and
-    should cover ADJ_RANGE_S on each side of the split.
+    should cover adj_range(res_seconds) on each side of the split.
 
     Returns the timestamp of the first bar at post-split prices when the bars
     before it need dividing by the ratio. A jump that matches is enough on its
@@ -242,10 +251,13 @@ def split_boundary(bars: Sequence[Candle], split: Split) -> int | None:
     None when they do not, so no answer is possible yet."""
     if split.ratio <= 0 or split.ratio == 1:
         return 0
-    lo, hi = split.ts - ADJ_RANGE_S, split.ts + ADJ_RANGE_S
+    span = adj_range(res_seconds)
+    lo, hi = split.ts - span, split.ts + span
     near = [b for b in bars if lo <= int(b.time.timestamp()) <= hi]
     stamps = [int(b.time.timestamp()) for b in near]
-    both_sides = any(t <= split.ts - 86_400 for t in stamps) and any(
+    # A bar that ends a day or more before the split (IG daily bars open the
+    # evening before, so "a day" and not "the split itself").
+    both_sides = any(t + res_seconds <= split.ts - 86_400 for t in stamps) and any(
         t >= split.ts for t in stamps
     )
     want = math.log(split.ratio)
@@ -288,16 +300,17 @@ def adjust_for_splits(
 
 
 def adjust_arrays(
-    ts: np.ndarray, ohlc: np.ndarray, splits: Sequence[Split]
+    ts: np.ndarray, ohlc: np.ndarray, splits: Sequence[Split], res_seconds: int = 86_400
 ) -> list[tuple[int, float]]:
     """The same adjustment on raw (ts, [open, high, low, close]) arrays, in
     place, with each boundary found from the arrays themselves. Returns the
     boundaries applied."""
     applied: list[tuple[int, float]] = []
     for s in splits:
-        i, j = np.searchsorted(ts, [s.ts - ADJ_RANGE_S, s.ts + ADJ_RANGE_S], side="left")
+        span = adj_range(res_seconds)
+        i, j = np.searchsorted(ts, [s.ts - span, s.ts + span], side="left")
         near = [_candle(ts[k], ohlc[k]) for k in range(i, min(j + 1, len(ts)))]
-        b = split_boundary(near, s)
+        b = split_boundary(near, s, res_seconds)
         if b:
             ohlc[ts < b] /= s.ratio
             applied.append((b, s.ratio))

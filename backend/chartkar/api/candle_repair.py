@@ -32,9 +32,9 @@ from typing import Protocol
 
 from chartkar.core.candle_cache import CandleCache, CandleKey
 from chartkar.core.candle_clean import (
-    ADJ_RANGE_S,
     NO_THRESHOLD_BROKERS,
     Split,
+    adj_range,
     adjust_for_splits,
     needs_prev,
     repair_stale_prints,
@@ -85,19 +85,20 @@ def make_repair_hook(
             return []
 
     async def adjustments(
-        key: CandleKey, bars: list[Candle], listed: list[Split]
+        key: CandleKey, res_seconds: int, bars: list[Candle], listed: list[Split]
     ) -> list[tuple[int, float]]:
         first = _ts(bars[0])
+        span = adj_range(res_seconds)
         out: list[tuple[int, float]] = []
         for s in listed:
-            if s.ts + ADJ_RANGE_S < first:
+            if s.ts + span < first:
                 continue  # the window starts after any jump this split made
             b = boundaries.get((key, s.ts))
             if b is None:
-                lo, hi = s.ts - ADJ_RANGE_S, s.ts + ADJ_RANGE_S
+                lo, hi = s.ts - span, s.ts + span
                 near = {_ts(c): c for c in await cache.bars_between(key, lo, hi)}
                 near.update((_ts(c), c) for c in bars if lo <= _ts(c) <= hi)
-                b = split_boundary([near[t] for t in sorted(near)], s)
+                b = split_boundary([near[t] for t in sorted(near)], s, res_seconds)
                 if b is None:
                     continue  # the store does not reach both sides yet
                 boundaries[(key, s.ts)] = b
@@ -154,7 +155,7 @@ def make_repair_hook(
 
     async def hook(key: CandleKey, res_seconds: int, bars: list[Candle]) -> list[Candle]:
         listed = await listed_splits(key[1])
-        adj = await adjustments(key, bars, listed) if listed else []
+        adj = await adjustments(key, res_seconds, bars, listed) if listed else []
         bars = adjust_for_splits(bars, adj)
         prev = await cache.bar_before(key, _ts(bars[0])) if needs_prev(bars) else None
         if prev is not None:

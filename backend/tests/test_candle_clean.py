@@ -272,3 +272,19 @@ def test_hours_that_start_on_the_split_day_still_find_the_jump():
         _bar(t0 + 9 * 3600, 90.17, 90.71, 87.77, 88.43),
     ]
     assert split_boundary(hours, SNDK_SPLIT) == t0 + 2 * 3600
+
+
+def test_weekly_bars_find_the_jump_from_the_week_before():
+    # Hosted Capital SNDK WEEK bid: the split week mixes 875 and 80.
+    weeks = [
+        _bar(1793664000, 1185.3, 1185.61, 791.76, 837.84),
+        _bar(1794268800, 800.55, 1010.6, 800.55, 872.73),
+        _bar(1794873600, 875.75, 876.89, 78.22, 80.56),
+        _bar(1795478400, 83.51, 100.4, 66.92, 85.2),
+        _bar(1796083200, 88.94, 107.58, 85.15, 101.51),
+    ]
+    assert split_boundary(weeks, SNDK_SPLIT, 7 * DAY) == 1794873600
+    out = adjust_for_splits(weeks, [(1794873600, 8.0)])
+    fixed, repairs = repair_stale_prints(out, [SNDK_SPLIT], res_seconds=7 * DAY)
+    assert [r.index for r in repairs] == [2]
+    assert fixed[2].high == pytest.approx(872.73 / 8)
