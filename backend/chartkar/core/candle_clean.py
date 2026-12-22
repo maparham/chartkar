@@ -225,9 +225,42 @@ def repair_stale_arrays(
 # nearer the ratio than to no move at all (and within _ADJ_TOL of it), the
 # bars before that step are unadjusted. A real one-bar move as large as the
 # square root of the ratio (2.8x for 8:1) is what it would take to fool it.
+#
+# Ratios near 1 (Yahoo lists stock dividends as 1.05 "splits", and 5:4 is a
+# 25% step) are left alone: an ordinary day's move could match them, and the
+# cliff they would leave on an unadjusted chart is small anyway.
+#
+# The unadjusted run can also start somewhere: when a broker adjusts after
+# the fact, bars backfilled later below the old ones come in adjusted. Going
+# back from the split, the last step UP by the ratio is where the store
+# switches from adjusted to unadjusted bars, and nothing older is divided.
 
 ADJ_RANGE_S = 10 * 86_400  # wide enough for a WEEK bar on each side
 _ADJ_TOL = 1.6
+MIN_ADJ_RATIO = 1.4
+
+
+@dataclass(frozen=True, slots=True)
+class Adjustment:
+    """Divide bars with start <= ts < end by `ratio`. start 0: no lower edge."""
+
+    start: int
+    end: int
+    ratio: float
+
+
+def adjustable(ratio: float) -> bool:
+    return ratio > 0 and _off(ratio, MIN_ADJ_RATIO)
+
+
+def ratio_step(older_close: float, newer_close: float, ratio: float) -> bool:
+    """Whether older -> newer is a one-bar move by `ratio` (older / newer):
+    nearer the ratio than to no move, and within _ADJ_TOL of it."""
+    if older_close <= 0 or newer_close <= 0:
+        return False
+    step = math.log(older_close / newer_close)
+    miss = abs(step - math.log(ratio))
+    return miss < abs(step) and miss <= math.log(_ADJ_TOL)
 
 
 def adj_range(res_seconds: int) -> int:
@@ -249,7 +282,7 @@ def split_boundary(
     at the old price and the next one at the new price. Otherwise 0 when the
     bars reach both sides of the split and never jump (already adjusted), and
     None when they do not, so no answer is possible yet."""
-    if split.ratio <= 0 or split.ratio == 1:
+    if not adjustable(split.ratio):
         return 0
     span = adj_range(res_seconds)
     lo, hi = split.ts - span, split.ts + span
@@ -262,33 +295,68 @@ def split_boundary(
     )
     want = math.log(split.ratio)
     best: tuple[float, int] | None = None
-    for a, b in zip(near, near[1:]):
-        if a.close <= 0 or b.close <= 0:
+    for k in range(1, len(near)):
+        a, b = near[k - 1], near[k]
+        if not ratio_step(a.close, b.close, split.ratio) or _lone(near, k, split.ratio):
             continue
-        step = math.log(a.close / b.close)
-        miss = abs(step - want)
-        if miss < abs(step) and miss <= math.log(_ADJ_TOL) and (best is None or miss < best[0]):
+        miss = abs(math.log(a.close / b.close) - want)
+        if best is None or miss < best[0]:
             best = (miss, int(b.time.timestamp()))
     if best:
         return best[1]
     return 0 if both_sides else None
 
 
-def adjust_for_splits(
-    bars: Sequence[Candle], boundaries: Sequence[tuple[int, float]]
-) -> list[Candle]:
-    """Divide each bar's prices by the ratio of every boundary after it, and
-    multiply its volume by the same. `boundaries` are (first post-split bar
-    ts, ratio) pairs from split_boundary."""
-    if not boundaries:
+def _lone(near: Sequence[Candle], k: int, ratio: float) -> bool:
+    """Whether near[k] alone sits at the split ratio and the next bar comes
+    straight back: one bad bar in history the broker had already adjusted."""
+    return k + 1 < len(near) and ratio_step(near[k + 1].close, near[k].close, ratio)
+
+
+def lone_prints(bars: Sequence[Candle], split: Split, res_seconds: int = 86_400) -> list[int]:
+    """Timestamps of single bars near `split` that a broker divided by the
+    ratio on their own (Capital's NVDA on 2024-06-10 reads 12.15 between
+    120.82 and 121.00). Multiplying them back is Adjustment(t, t + 1, 1 / ratio)."""
+    if not adjustable(split.ratio):
+        return []
+    span = adj_range(res_seconds)
+    near = [b for b in bars if split.ts - span <= int(b.time.timestamp()) <= split.ts + span]
+    return [
+        int(near[k].time.timestamp())
+        for k in range(1, len(near))
+        if ratio_step(near[k - 1].close, near[k].close, split.ratio) and _lone(near, k, split.ratio)
+    ]
+
+
+def unadjusted_start(ts: np.ndarray, close: np.ndarray, end: int, ratio: float) -> int:
+    """Where the unadjusted run that ends at `end` begins: the newer bar of
+    the last step UP by `ratio` before `end` (adjusted bars below it,
+    unadjusted above), or 0 when the run reaches the oldest bar."""
+    k = int(np.searchsorted(ts, end, side="left"))
+    if k < 2:
+        return 0
+    older, newer = close[: k - 1], close[1:k]
+    with np.errstate(divide="ignore", invalid="ignore"):
+        up = newer / older
+    band = (up >= ratio / _ADJ_TOL) & (up <= ratio * _ADJ_TOL)
+    for i in np.flatnonzero(band)[::-1]:
+        if ratio_step(float(newer[i]), float(older[i]), ratio):
+            return int(ts[i + 1])
+    return 0
+
+
+def adjust_for_splits(bars: Sequence[Candle], adjustments: Sequence[Adjustment]) -> list[Candle]:
+    """Divide each bar's prices by the ratio of every adjustment whose range
+    holds it, and multiply its volume by the same."""
+    if not adjustments:
         return list(bars)
     out: list[Candle] = []
     for bar in bars:
         t = int(bar.time.timestamp())
         f = 1.0
-        for b_ts, ratio in boundaries:
-            if t < b_ts:
-                f *= ratio
+        for a in adjustments:
+            if a.start <= t < a.end:
+                f *= a.ratio
         if f == 1.0:
             out.append(bar)
         else:
@@ -301,17 +369,20 @@ def adjust_for_splits(
 
 def adjust_arrays(
     ts: np.ndarray, ohlc: np.ndarray, splits: Sequence[Split], res_seconds: int = 86_400
-) -> list[tuple[int, float]]:
+) -> list[Adjustment]:
     """The same adjustment on raw (ts, [open, high, low, close]) arrays, in
-    place, with each boundary found from the arrays themselves. Returns the
-    boundaries applied."""
-    applied: list[tuple[int, float]] = []
+    place, with each range found from the arrays themselves. Returns the
+    adjustments applied."""
+    applied: list[Adjustment] = []
     for s in splits:
         span = adj_range(res_seconds)
         i, j = np.searchsorted(ts, [s.ts - span, s.ts + span], side="left")
         near = [_candle(ts[k], ohlc[k]) for k in range(i, min(j + 1, len(ts)))]
         b = split_boundary(near, s, res_seconds)
+        found = [Adjustment(t, t + 1, 1 / s.ratio) for t in lone_prints(near, s, res_seconds)]
         if b:
-            ohlc[ts < b] /= s.ratio
-            applied.append((b, s.ratio))
+            found.append(Adjustment(unadjusted_start(ts, ohlc[:, 3], b, s.ratio), b, s.ratio))
+        for a in found:
+            ohlc[(ts >= a.start) & (ts < a.end)] /= a.ratio
+        applied += found
     return applied

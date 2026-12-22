@@ -131,6 +131,36 @@ class CandleCache:
         """Stored bars with from_ts <= ts <= to_ts, ascending, unrepaired."""
         return await self._db(self._read_window, key, from_ts, to_ts)
 
+    async def oldest_ts(self, key: CandleKey) -> int | None:
+        """The coverage row's oldest edge, or None without one."""
+        cov = await self._db(self._coverage, key)
+        return cov[0] if cov else None
+
+    def _steps_up(
+        self, key: CandleKey, end_ts: int, lo: float, hi: float, limit: int
+    ) -> list[tuple[int, float, float]]:
+        conn = self._connect()
+        try:
+            rows = conn.execute(
+                "SELECT ts, p, close FROM (SELECT ts, close, "
+                "LAG(close) OVER (ORDER BY ts) AS p FROM bars "
+                "WHERE broker=? AND epic=? AND resolution=? AND side=? AND ts < ?) "
+                "WHERE p > 0 AND close / p BETWEEN ? AND ? ORDER BY ts DESC LIMIT ?",
+                (*key, end_ts, lo, hi, limit),
+            ).fetchall()
+        finally:
+            conn.close()
+        return [(int(t), float(p), float(c)) for t, p, c in rows]
+
+    async def steps_up(
+        self, key: CandleKey, end_ts: int, lo: float, hi: float, limit: int = 20
+    ) -> list[tuple[int, float, float]]:
+        """Stored close-to-close steps before `end_ts` where newer / older
+        lies in [lo, hi], newest first: (newer ts, older close, newer close).
+        One indexed range scan; the split adjustment asks it where an
+        unadjusted run begins (core/candle_clean.py)."""
+        return await self._db(self._steps_up, key, end_ts, lo, hi, limit)
+
     async def bar_before(self, key: CandleKey, ts: int) -> Candle | None:
         """The stored closed bar just before `ts`, or None."""
         rows = await self._db(self._read_back, key, 1, ts)

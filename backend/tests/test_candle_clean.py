@@ -9,9 +9,12 @@ import pytest
 import numpy as np
 
 from chartkar.core.candle_clean import (
+    Adjustment,
     Split,
     adjust_arrays,
     adjust_for_splits,
+    lone_prints,
+    unadjusted_start,
     needs_prev,
     repair_stale_prints,
     split_boundary,
@@ -219,7 +222,7 @@ def test_unadjusted_series_jumps_at_the_split_day():
 
 
 def test_adjusted_series_needs_nothing():
-    adjusted = adjust_for_splits(_sndk(), [(1795132800, 8.0)])
+    adjusted = adjust_for_splits(_sndk(), [Adjustment(0, 1795132800, 8.0)])
     assert split_boundary(adjusted, SNDK_SPLIT) == 0
 
 
@@ -234,7 +237,7 @@ def test_bkng_adjusted_history_with_a_stale_open_is_not_scaled():
 
 def test_adjust_divides_prices_and_multiplies_volume_before_the_boundary():
     bars = [replace(b, volume=100.0) for b in _sndk()]
-    out = adjust_for_splits(bars, [(1795132800, 8.0)])
+    out = adjust_for_splits(bars, [Adjustment(0, 1795132800, 8.0)])
     assert out[4].close == pytest.approx(746.32 / 8)
     assert out[4].high == pytest.approx(845.88 / 8)
     assert out[4].volume == 800.0
@@ -249,7 +252,7 @@ def test_adjust_divides_prices_and_multiplies_volume_before_the_boundary():
 def test_two_splits_compound():
     bars = [_bar(0, 800, 800, 800, 800), _bar(DAY, 100, 100, 100, 100),
             _bar(2 * DAY, 50, 50, 50, 50)]
-    out = adjust_for_splits(bars, [(DAY, 8.0), (2 * DAY, 2.0)])
+    out = adjust_for_splits(bars, [Adjustment(0, DAY, 8.0), Adjustment(0, 2 * DAY, 2.0)])
     assert [b.close for b in out] == [50, 50, 50]
 
 
@@ -257,7 +260,7 @@ def test_adjust_arrays_matches_candles():
     ts = np.array([t for t, *_ in _SNDK], dtype=np.int64)
     ohlc = np.array([row[1:] for row in _SNDK], dtype=np.float64)
     applied = adjust_arrays(ts, ohlc, [SNDK_SPLIT])
-    assert applied == [(1795132800, 8.0)]
+    assert applied == [Adjustment(0, 1795132800, 8.0)]
     want = adjust_for_splits(_sndk(), applied)
     assert np.allclose(ohlc[:, 3], [b.close for b in want])
 
@@ -284,7 +287,42 @@ def test_weekly_bars_find_the_jump_from_the_week_before():
         _bar(1796083200, 88.94, 107.58, 85.15, 101.51),
     ]
     assert split_boundary(weeks, SNDK_SPLIT, 7 * DAY) == 1794873600
-    out = adjust_for_splits(weeks, [(1794873600, 8.0)])
+    out = adjust_for_splits(weeks, [Adjustment(0, 1794873600, 8.0)])
     fixed, repairs = repair_stale_prints(out, [SNDK_SPLIT], res_seconds=7 * DAY)
     assert [r.index for r in repairs] == [2]
     assert fixed[2].high == pytest.approx(872.73 / 8)
+
+
+
+def test_small_ratios_are_never_adjusted():
+    # A 1.05 stock dividend: a 5% day near the date must not count as the jump.
+    bars = [_bar(1795046400, 100, 100, 100, 100), _bar(1795132800, 95.2, 95.2, 95.2, 95.2)]
+    assert split_boundary(bars, Split(ts=1795185000, ratio=1.05)) == 0
+    assert split_boundary(bars, Split(ts=1795185000, ratio=1.25)) == 0
+
+
+def test_unadjusted_run_starts_after_adjusted_backfill():
+    # Adjusted bars (90s) backfilled below unadjusted ones (740s), then the split.
+    ts = np.array([0, DAY, 2 * DAY, 3 * DAY, 4 * DAY], dtype=np.int64)
+    close = np.array([91.0, 92.0, 745.0, 746.0, 80.0])
+    assert unadjusted_start(ts, close, 4 * DAY, 8.0) == 2 * DAY
+    assert unadjusted_start(ts[2:], close[2:], 4 * DAY, 8.0) == 0
+    ohlc = np.repeat(close[:, None], 4, axis=1)
+    applied = adjust_arrays(ts, ohlc, [Split(ts=4 * DAY, ratio=8.0)])
+    assert applied == [Adjustment(2 * DAY, 4 * DAY, 8.0)]
+    assert np.allclose(ohlc[:, 3], [91.0, 92.0, 745 / 8, 746 / 8, 80.0])
+
+
+def test_one_bad_bar_at_the_ratio_is_multiplied_back_not_a_split():
+    # Capital's NVDA DAY around the 2024-06-10 10:1 split, already adjusted
+    # except that one bar.
+    nvda = Split(ts=1718026200, ratio=10.0)
+    bars = [
+        _bar(1717718400, 121.16, 121.89, 117.7, 120.82),
+        _bar(1717977600, 12.08, 12.3, 11.65, 12.15),
+        _bar(1718064000, 122.1, 122.76, 118.69, 121.0),
+    ]
+    assert split_boundary(bars, nvda) == 0
+    assert lone_prints(bars, nvda) == [1717977600]
+    out = adjust_for_splits(bars, [Adjustment(1717977600, 1717977601, 0.1)])
+    assert out[1].close == pytest.approx(121.5)

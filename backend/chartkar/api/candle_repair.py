@@ -8,8 +8,11 @@ same rules (pattern_series.py); install() hands it the split list.
 On top of the pure repair, three things need I/O:
 
 - The bars around a split, read from the store, to tell whether this series
-  was left unadjusted (it jumps by the ratio there). The answer is memoized
-  per series and split once the store reaches both sides of the split.
+  was left unadjusted (it jumps by the ratio there), and where that
+  unadjusted run begins. The answer is memoized per series and split, and
+  checked on every use against the stored bar just before the jump and the
+  store's oldest edge: a broker that adjusts later can rewrite the one, and
+  a backfill moves the other.
 
 - The previous bar, when a window starts exactly on the bad bar (a scroll-back
   page or a recent(n) can), read from the store.
@@ -32,11 +35,16 @@ from typing import Protocol
 
 from chartkar.core.candle_cache import CandleCache, CandleKey
 from chartkar.core.candle_clean import (
+    _ADJ_TOL,
     NO_THRESHOLD_BROKERS,
+    Adjustment,
     Split,
     adj_range,
+    adjustable,
+    lone_prints,
     adjust_for_splits,
     needs_prev,
+    ratio_step,
     repair_stale_prints,
     split_boundary,
     suspect_indices,
@@ -65,6 +73,10 @@ def _ts(bar: Candle) -> int:
     return int(bar.time.timestamp())
 
 
+def _stamp(ts: int) -> str:
+    return datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%Y-%m-%d %H:%M")
+
+
 def make_repair_hook(
     cache: CandleCache,
     splits: SplitSource,
@@ -74,8 +86,9 @@ def make_repair_hook(
 ):
     rebuilt: dict[tuple[CandleKey, int], Candle] = {}
     logged: set[tuple[CandleKey, int]] = set()
-    # (series, split ts) -> first post-split bar ts, or 0 for "no adjustment".
-    boundaries: dict[tuple[CandleKey, int], int] = {}
+    # (series, split ts) -> (adjustments, the raw close of the stored bar
+    # before the split jump or None without one, the store's oldest edge).
+    memo: dict[tuple[CandleKey, int], tuple[list[Adjustment], float | None, int | None]] = {}
 
     async def listed_splits(epic: str) -> list[Split]:
         try:
@@ -84,32 +97,68 @@ def make_repair_hook(
             log.info("split list for %s unavailable: %s", epic, e)
             return []
 
+    async def ref_close(key: CandleKey, adjs: list[Adjustment]) -> float | None:
+        main = [a for a in adjs if a.end - a.start != 1]  # not a lone bar
+        if not main:
+            return None
+        before = await cache.bar_before(key, main[0].end)
+        return before.close if before is not None else None
+
+    async def find(
+        key: CandleKey, res_seconds: int, bars: list[Candle], s: Split
+    ) -> list[Adjustment] | None:
+        """What `s` needs: [] for nothing, None when the store cannot tell yet."""
+        span = adj_range(res_seconds)
+        lo, hi = s.ts - span, s.ts + span
+        near = {_ts(c): c for c in await cache.bars_between(key, lo, hi)}
+        near.update((_ts(c), c) for c in bars if lo <= _ts(c) <= hi)
+        ordered = [near[t] for t in sorted(near)]
+        b = split_boundary(ordered, s, res_seconds)
+        found = [Adjustment(t, t + 1, 1 / s.ratio) for t in lone_prints(ordered, s, res_seconds)]
+        if b is None:
+            return None
+        if b:
+            start = 0
+            for t, older, newer in await cache.steps_up(
+                key, b, s.ratio / _ADJ_TOL, s.ratio * _ADJ_TOL
+            ):
+                if ratio_step(newer, older, s.ratio):
+                    start = t
+                    break
+            found.append(Adjustment(start, b, s.ratio))
+        return found
+
     async def adjustments(
         key: CandleKey, res_seconds: int, bars: list[Candle], listed: list[Split]
-    ) -> list[tuple[int, float]]:
+    ) -> list[Adjustment]:
         first = _ts(bars[0])
         span = adj_range(res_seconds)
-        out: list[tuple[int, float]] = []
+        out: list[Adjustment] = []
+        oldest = await cache.oldest_ts(key)
         for s in listed:
-            if s.ts + span < first:
+            if s.ts + span < first or not adjustable(s.ratio):
                 continue  # the window starts after any jump this split made
-            b = boundaries.get((key, s.ts))
-            if b is None:
-                lo, hi = s.ts - span, s.ts + span
-                near = {_ts(c): c for c in await cache.bars_between(key, lo, hi)}
-                near.update((_ts(c), c) for c in bars if lo <= _ts(c) <= hi)
-                b = split_boundary([near[t] for t in sorted(near)], s, res_seconds)
-                if b is None:
+            hit = memo.get((key, s.ts))
+            if hit is not None and (
+                oldest != hit[2] or await ref_close(key, hit[0]) != hit[1]
+            ):
+                hit = None
+            if hit is None:
+                found = await find(key, res_seconds, bars, s)
+                if found is None:
                     continue  # the store does not reach both sides yet
-                boundaries[(key, s.ts)] = b
-                if b:
-                    log.warning(
-                        "adjusting %s for split %g:1 before %s",
-                        "/".join(key), s.ratio,
-                        datetime.fromtimestamp(b, tz=timezone.utc).strftime("%Y-%m-%d %H:%M"),
-                    )
-            if b:
-                out.append((b, s.ratio))
+                for a in found:
+                    if a.end - a.start == 1:
+                        log.warning("fixing %s @%s: one bar divided by the %g:1 split",
+                                    "/".join(key), _stamp(a.start), s.ratio)
+                    else:
+                        log.warning(
+                            "adjusting %s for split %g:1 from %s to %s", "/".join(key), s.ratio,
+                            "the start" if not a.start else _stamp(a.start), _stamp(a.end),
+                        )
+                hit = (found, await ref_close(key, found), oldest)
+                memo[(key, s.ts)] = hit
+            out += hit[0]
         return out
 
     async def rebuild(

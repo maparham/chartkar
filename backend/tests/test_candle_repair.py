@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from datetime import datetime, timezone
 
 from chartkar.api.candle_repair import make_repair_hook
@@ -211,3 +212,25 @@ def test_rebuild_from_unadjusted_hours_keeps_the_clamp(tmp_path):
                           now=T_NOV23 + 30 * DAY)
     out = asyncio.run(hook(SNDK_KEY, DAY, _sndk_days()))
     assert out[2].high == 746.32 / 8
+
+
+def test_memo_rechecks_when_the_broker_rewrites_the_history(tmp_path):
+    cache, _, _, hook = _sndk_hook(tmp_path)
+    cut = T_NOV23 + 30 * DAY
+    cache._store_closed(SNDK_KEY, _sndk_days(), cutoff_ts=cut)
+    pre = _sndk_days()[:2]
+    assert [b.close for b in asyncio.run(hook(SNDK_KEY, DAY, pre))] == [781.76 / 8, 746.32 / 8]
+    # Capital adjusts later and a refetch overwrites the stored bars.
+    adjusted = [replace(b, open=b.open / 8, high=b.high / 8, low=b.low / 8, close=b.close / 8)
+                for b in _sndk_days()[:2]]
+    cache._store_closed(SNDK_KEY, adjusted, cutoff_ts=cut)
+    assert asyncio.run(hook(SNDK_KEY, DAY, adjusted)) == adjusted
+
+
+def test_adjusted_backfill_below_the_unadjusted_run_is_left_alone(tmp_path):
+    cache, _, _, hook = _sndk_hook(tmp_path)
+    older = [_bar(1794960000 - 2 * DAY, 97.0, 98.0, 96.0, 97.5, 100.0),
+             _bar(1794960000 - DAY, 97.5, 98.0, 96.0, 97.0, 100.0)]
+    cache._store_closed(SNDK_KEY, older + _sndk_days(), cutoff_ts=T_NOV23 + 30 * DAY)
+    out = asyncio.run(hook(SNDK_KEY, DAY, older + _sndk_days()[:2]))
+    assert [b.close for b in out] == [97.5, 97.0, 781.76 / 8, 746.32 / 8]
