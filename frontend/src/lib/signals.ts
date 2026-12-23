@@ -458,11 +458,14 @@ export function setTradeSelected(id: string | null, field: TradeLineField = "pri
     else if (openPanel) openSidePanelSignal(tradePanelOpen, "trade");
   }
 }
-// Dock-row click — selects/deselects the whole trade (its entry line's pill shows).
+// Dock-row single click: selects/deselects the whole trade (its entry line's pill
+// shows) without opening the edit ticket; a row double-click opens it. Like a chart
+// line click, clicking the selected trade keeps its open ticket open.
 export function toggleTradeSelected(id: string): void {
   const cur = tradeLineUiSignal.value;
-  if (cur.selected === id) setTradeSelected(null);
-  else setTradeSelected(id, "price");
+  if (cur.selected === id) {
+    if (!tradePanelOpen.value) setTradeSelected(null);
+  } else setTradeSelected(id, "price", false);
 }
 // Chart line click — focuses THAT line (its pill shows); clicking the already-active
 // line clears the whole selection, except while this trade's edit ticket is open:

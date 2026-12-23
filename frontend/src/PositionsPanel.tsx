@@ -45,7 +45,6 @@ import {
   toggleTradeHidden,
   setTradeHovered,
   toggleTradeSelected,
-  setTradeSelected,
   draggingLineSignal,
   accountAlertRequest,
   openTradeEditor,
@@ -518,10 +517,10 @@ export default function PositionsPanel({
   // Open the order ticket in edit mode for `t`: re-scope the chart to its symbol
   // (so the draggable SL/TP lines are visible), then SELECT it — setTradeSelected is
   // the single path that loads edit mode + reveals the panel + discards the outgoing
-  // trade's un-applied edits. Triggered by a row click, double-click, or its pencil.
+  // trade's un-applied edits. Triggered by a row double-click or its pencil.
   function edit(t: TradeView) {
     onJumpToEpic?.(t.epic);
-    setTradeSelected(t.id);
+    openTradeEditor(t.id, "price");
   }
 
   function clearStaged() {

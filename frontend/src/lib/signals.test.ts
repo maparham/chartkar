@@ -42,10 +42,23 @@ describe("setTradeSelected coupling", () => {
   });
 
   it("toggle clears the selection when re-selecting the same trade", () => {
-    setTradeSelected("A");
+    setTradeSelected("A", "price", false);
     toggleTradeSelected("A");
     expect(tradeLineUiSignal.value.selected).toBeNull();
     expect(editTradeSignal.value).toBeNull();
+  });
+
+  it("a dock-row click selects without opening the ticket", () => {
+    toggleTradeSelected("A");
+    expect(tradeLineUiSignal.value.selected).toBe("A");
+    expect(tradePanelOpen.value).toBe(false);
+  });
+
+  it("a dock-row click on the selected trade keeps an open ticket open", () => {
+    setTradeSelected("A");
+    toggleTradeSelected("A");
+    expect(tradeLineUiSignal.value.selected).toBe("A");
+    expect(tradePanelOpen.value).toBe(true);
   });
 
   it("deselecting exits edit mode AND closes the panel", () => {
