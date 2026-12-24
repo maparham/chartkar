@@ -188,13 +188,39 @@ class SplitRegistry(YahooTickerCache[Split]):
             except Exception as e:  # noqa: BLE001 - a bad file only costs lookups
                 log.warning("split store %s unreadable: %s", store, e)
 
+    def _stale(self, ticker: str) -> list[Split] | None:
+        """Any answer we have, however old: this process's, else the store's."""
+        hit = self._cache.get(ticker)
+        if hit is not None:
+            return hit[1]
+        return self._known.get(ticker)
+
     def peek(self, epic: str) -> list[Split] | None:
         hit = super().peek(epic)
         if hit is None:
             ticker = self._ticker(epic)
-            known = self._known.get(ticker) if ticker else None
-            return known or None
+            return self._stale(ticker) if ticker else None
         return hit
+
+    async def get(self, epic: str, ticker: str | None = None) -> list[Split]:
+        """Like the base get, but an answer we already have (even an expired
+        one, or one from the store) is returned at once, and the daily check
+        for new splits runs in the background. Only a symbol never looked up
+        before waits for Yahoo."""
+        if ticker:
+            self._alias[epic] = ticker
+        t = self._ticker(epic)
+        if t is None:
+            return []
+        hit = self._cache.get(t)
+        if hit is not None and time.monotonic() - hit[0] <= self._ttl_s:
+            return hit[1]
+        stale = self._stale(t)
+        if stale is None:
+            return await super().get(epic)
+        if t not in self._inflight:
+            self._inflight[t] = asyncio.create_task(self._load(t))
+        return stale
 
     def _fallback(self, ticker: str) -> list[Split] | None:
         return super()._fallback(ticker) or self._known.get(ticker) or None

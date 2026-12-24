@@ -175,3 +175,39 @@ def test_store_survives_a_restart_while_yahoo_is_down(tmp_path):
     again = SplitRegistry(down, store=path)
     assert again.peek("SNDK") == [Split(ts=1795185000, ratio=8.0)]
     assert _run(again.get("SNDK")) == [Split(ts=1795185000, ratio=8.0)]
+
+
+def test_a_known_list_is_served_at_once_and_refreshed_in_the_background(tmp_path):
+    path = str(tmp_path / "splits.json")
+    _run(SplitRegistry(lambda t: [Split(ts=1, ratio=8.0)], store=path).get("SNDK"))
+    gate = threading.Event()
+    calls: list[str] = []
+
+    def slow(t: str) -> list[Split]:
+        calls.append(t)
+        gate.wait(5)
+        return [Split(ts=1, ratio=8.0), Split(ts=2, ratio=2.0)]
+
+    reg = SplitRegistry(slow, store=path, timeout_s=0.01)
+
+    async def go():
+        first = await reg.get("SNDK")  # from the store, no wait on Yahoo
+        gate.set()
+        while "SNDK" in reg._inflight:
+            await asyncio.sleep(0.01)
+        return first, await reg.get("SNDK")
+
+    first, later = _run(go())
+    assert first == [Split(ts=1, ratio=8.0)]
+    assert later == [Split(ts=1, ratio=8.0), Split(ts=2, ratio=2.0)]
+    assert calls == ["SNDK"]
+
+
+def test_a_symbol_without_splits_is_stored_too(tmp_path):
+    path = str(tmp_path / "splits.json")
+    _run(SplitRegistry(lambda t: [], store=path).get("MSFT"))
+
+    def down(t: str) -> list[Split]:
+        raise AssertionError("asked Yahoo")
+
+    assert SplitRegistry(down, store=path).peek("MSFT") == []
