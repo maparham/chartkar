@@ -5,16 +5,23 @@ split day, see core/candle_clean.py) and the chart's split markers
 (/api/market/{epic}/splits). Splits are announced weeks ahead and never
 change after the fact, so one lookup per symbol per day is plenty.
 
-Every failure (unknown ticker, Yahoo down, rate limit, timeout) reads as "no
-splits" and is cached like a hit, so symbols Yahoo does not know never cost
-more than one call per TTL. yfinance raises instead of returning empty here
-(yfinance.py sets hide_exceptions=False process-wide), hence the blanket catch.
+Every failure reads as "no splits" for the caller. Yahoo saying it does not
+know the symbol (404, "possibly delisted") is cached like a hit, so such
+symbols cost one call per TTL. Any other failure (a network error, a rate
+limit) is retried after _RETRY_S and never replaces a list we already had:
+one failed lookup for SNDK once dropped its 8:1 split for a whole day, and the
+chart went back to the unadjusted 746 -> 80 cliff. Split lists also live on
+disk (SplitRegistry's store), so a restart while Yahoo is down keeps them.
+yfinance raises instead of returning empty here (yfinance.py sets
+hide_exceptions=False process-wide), hence the blanket catch.
 """
 
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
+import os
 import re
 import time
 from collections.abc import Callable
@@ -29,6 +36,10 @@ log = logging.getLogger(__name__)
 # (BRK-B, VOD.L). Rules out Capital's OIL_CRUDE / NATURALGAS style epics.
 _TICKER_RE = re.compile(r"^[A-Z][A-Z0-9]{0,5}(?:[.-][A-Z]{1,2})?$")
 _EQUITY_KINDS = frozenset({"stock", "etf"})
+# How soon a lookup that failed for a reason other than "unknown symbol" is
+# tried again.
+_RETRY_S = 300.0
+_UNKNOWN_RE = re.compile(r"404|delisted|no timezone|not found", re.I)
 
 
 def yahoo_ticker(epic: str) -> str | None:
@@ -123,27 +134,90 @@ class YahooTickerCache(Generic[T]):
             log.info("%s lookup for %s timed out after %.1fs", self._what, ticker, self._timeout_s)
             return []
 
+    def _fallback(self, ticker: str) -> list[T] | None:
+        """Rows to keep serving when a lookup fails: the last good answer."""
+        hit = self._cache.get(ticker)
+        return hit[1] if hit is not None and hit[1] else None
+
+    def _saved(self, ticker: str, rows: list[T]) -> None:
+        """A good answer arrived (subclasses persist it)."""
+
     async def _load(self, ticker: str) -> list[T]:
         try:
             rows = sorted(await asyncio.to_thread(self._fetch, ticker), key=lambda r: r.ts)
+            stamp = time.monotonic()
+            self._saved(ticker, rows)
         except Exception as e:  # noqa: BLE001 - every failure means "none"
             log.info("%s lookup for %s failed: %s", self._what, ticker, e)
-            rows = []
+            stamp = time.monotonic()
+            if not _UNKNOWN_RE.search(str(e)):
+                stamp -= max(self._ttl_s - _RETRY_S, 0.0)  # expires in _RETRY_S
+            rows = self._fallback(ticker) or []
         finally:
             self._inflight.pop(ticker, None)
-        self._cache[ticker] = (time.monotonic(), rows)
+        self._cache[ticker] = (stamp, rows)
         return rows
 
 
 class SplitRegistry(YahooTickerCache[Split]):
+    """Splits never change after the fact, so every good list is also kept in
+    a small JSON file (`store`) and served when Yahoo fails, even right after
+    a restart."""
+
     def __init__(
         self,
         fetch: Callable[[str], list[Split]] = fetch_yahoo_splits,
         *,
         ttl_s: float = 86_400.0,
         timeout_s: float = 5.0,
+        store: str | None = None,
     ) -> None:
         super().__init__(fetch, ttl_s=ttl_s, timeout_s=timeout_s, what="split")
+        self._store = store
+        self._known: dict[str, list[Split]] = {}
+        if store:
+            try:
+                with open(store) as f:
+                    raw = json.load(f)
+                self._known = {
+                    t: [Split(ts=int(a), ratio=float(b)) for a, b in rows]
+                    for t, rows in raw.items()
+                }
+            except FileNotFoundError:
+                pass
+            except Exception as e:  # noqa: BLE001 - a bad file only costs lookups
+                log.warning("split store %s unreadable: %s", store, e)
+
+    def peek(self, epic: str) -> list[Split] | None:
+        hit = super().peek(epic)
+        if hit is None:
+            ticker = self._ticker(epic)
+            known = self._known.get(ticker) if ticker else None
+            return known or None
+        return hit
+
+    def _fallback(self, ticker: str) -> list[Split] | None:
+        return super()._fallback(ticker) or self._known.get(ticker) or None
+
+    def _saved(self, ticker: str, rows: list[Split]) -> None:
+        if self._known.get(ticker) == rows:
+            return
+        self._known[ticker] = rows
+        if not self._store:
+            return
+        tmp = f"{self._store}.tmp"
+        try:
+            with open(tmp, "w") as f:
+                json.dump({t: [[s.ts, s.ratio] for s in r] for t, r in self._known.items()}, f)
+            os.replace(tmp, self._store)
+        except OSError as e:
+            log.warning("split store %s not written: %s", self._store, e)
 
 
-SPLITS = SplitRegistry()
+def _store_path() -> str:
+    from chartkar.config import settings
+
+    return os.path.join(os.path.dirname(os.path.abspath(settings.candle_db_path)), "yahoo_splits.json")
+
+
+SPLITS = SplitRegistry(store=_store_path())

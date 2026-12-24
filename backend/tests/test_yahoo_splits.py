@@ -53,7 +53,7 @@ def test_registry_caches_failures_as_empty():
 
     def fetch(t: str) -> list[Split]:
         calls.append(t)
-        raise RuntimeError("no such ticker")
+        raise RuntimeError("HTTP Error 404: no such ticker")
 
     reg = SplitRegistry(fetch)
 
@@ -124,3 +124,54 @@ def test_registry_takes_a_broker_supplied_ticker_and_remembers_it():
     assert reg.peek(epic) == [Split(ts=1, ratio=25.0)]
     assert _run(reg.get(epic)) == [Split(ts=1, ratio=25.0)]
     assert calls == ["BKNG"]
+
+
+def test_network_failure_keeps_the_last_good_list_and_retries_soon():
+    answers: list = [[Split(ts=1, ratio=8.0)], RuntimeError("curl: (16)")]
+
+    def fetch(t: str) -> list[Split]:
+        a = answers.pop(0)
+        if isinstance(a, Exception):
+            raise a
+        return a
+
+    reg = SplitRegistry(fetch, ttl_s=0.0)
+
+    async def go():
+        return await reg.get("SNDK"), await reg.get("SNDK")
+
+    assert _run(go()) == ([Split(ts=1, ratio=8.0)], [Split(ts=1, ratio=8.0)])
+
+
+def test_network_failure_is_not_cached_for_the_whole_ttl(monkeypatch):
+    import chartkar.brokers.yahoo_splits as ys
+
+    calls: list[str] = []
+
+    def fetch(t: str) -> list[Split]:
+        calls.append(t)
+        raise RuntimeError("curl: (16)")
+
+    monkeypatch.setattr(ys, "_RETRY_S", 0.0)
+    reg = SplitRegistry(fetch, ttl_s=3600.0)
+
+    async def go():
+        await reg.get("SNDK")
+        time.sleep(0.01)
+        await reg.get("SNDK")
+
+    _run(go())
+    assert calls == ["SNDK", "SNDK"]
+
+
+def test_store_survives_a_restart_while_yahoo_is_down(tmp_path):
+    path = str(tmp_path / "splits.json")
+    reg = SplitRegistry(lambda t: [Split(ts=1795185000, ratio=8.0)], store=path)
+    _run(reg.get("SNDK"))
+
+    def down(t: str) -> list[Split]:
+        raise RuntimeError("curl: (16)")
+
+    again = SplitRegistry(down, store=path)
+    assert again.peek("SNDK") == [Split(ts=1795185000, ratio=8.0)]
+    assert _run(again.get("SNDK")) == [Split(ts=1795185000, ratio=8.0)]
