@@ -28,6 +28,13 @@ def _run(coro):
     return asyncio.run(coro)
 
 
+async def _settled(reg: SplitRegistry) -> None:
+    """Wait for background refreshes (an expired list is served at once and
+    re-fetched behind it)."""
+    while reg._inflight:
+        await asyncio.sleep(0.01)
+
+
 def test_registry_caches_hits():
     calls: list[str] = []
 
@@ -77,6 +84,7 @@ def test_registry_expires_after_ttl():
     async def go():
         await reg.get("BKNG")
         await reg.get("BKNG")
+        await _settled(reg)
 
     _run(go())
     assert calls == ["BKNG", "BKNG"]
@@ -159,6 +167,7 @@ def test_network_failure_is_not_cached_for_the_whole_ttl(monkeypatch):
         await reg.get("SNDK")
         time.sleep(0.01)
         await reg.get("SNDK")
+        await _settled(reg)
 
     _run(go())
     assert calls == ["SNDK", "SNDK"]
