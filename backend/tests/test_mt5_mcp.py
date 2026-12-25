@@ -731,3 +731,18 @@ def test_pre_1970_start_is_clamped():
     run(b.get_candles("SILVER", Resolution.DAY, datetime(1960, 1, 1, tzinfo=timezone.utc),
                       datetime(1980, 1, 1, tzinfo=timezone.utc)))
     assert seen and all(s >= "1970-01-02" for s in seen)
+
+
+def test_order_modify_allows_unchanged_expiry_and_refuses_a_real_change():
+    """The edit ticket always sends its expiry: a GTC order resent as GTC must
+    not be refused just for carrying clear_expiry."""
+    gtc = {"order_id": 777, "action": "buy_limit", "symbol": "EURUSD", "price_order": 1.10,
+           "volume": 0.1, "open_time": "2026.09.01 10:00:00", "contract_size": 100000.0}
+    ex, client = _exec({"get_trading_open_positions": {"positions": [], "orders": [gtc]},
+                        "trade_modify_sl_tp": {"retcode": 10009}})
+    r = run(ex.modify_working_order("777", limit_level=1.10, take_profit_level=1.2, clear_expiry=True))
+    assert r.status is OrderStatus.FILLED
+    [(_, args)] = [c for c in client.calls if c[0] == "trade_modify_sl_tp"]
+    assert args == {"symbol": "EURUSD", "order_ticket": 777, "tp": 1.2}
+    r = run(ex.modify_working_order("777", expires_at=datetime(2026, 12, 31, tzinfo=timezone.utc)))
+    assert r.status is OrderStatus.REJECTED and "expiry" in r.reason

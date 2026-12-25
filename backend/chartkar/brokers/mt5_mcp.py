@@ -1207,7 +1207,15 @@ class MT5MCPExecutionBroker(ExecutionBroker):
         if limit_level is not None and limit_level != current["price"]:
             return self._result(cid, OrderStatus.REJECTED,
                                 "changing a pending order's price is not supported by the MT5 MCP")
-        if expires_at is not None or clear_expiry:
+        # The edit ticket always sends its expiry, so only a real change is refused.
+        cur_exp = self._when(current["expires"])
+        if clear_expiry:
+            exp_changed = cur_exp is not None
+        elif expires_at is not None:
+            exp_changed = cur_exp is None or abs((expires_at - cur_exp).total_seconds()) >= 60
+        else:
+            exp_changed = False
+        if exp_changed:
             return self._result(cid, OrderStatus.REJECTED,
                                 "changing a pending order's expiry is not supported by the MT5 MCP")
         args = self._sltp_args(current["sl"], current["tp"], stop_level, take_profit_level,
