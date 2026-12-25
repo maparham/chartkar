@@ -12,13 +12,24 @@
 // ?auth_error=expired when a callback found nothing pending or arrived late.
 import { useEffect, useRef, useState } from "react";
 import { SignIn, useSignIn } from "@clerk/clerk-react";
-import { parseAuthError, parseClerkTicket } from "../lib/shellAuthBoot";
+import { parseAuthError, parseClerkTicket, parseShellAuthParams } from "../lib/shellAuthBoot";
 import { inAndroidApp, inShell, shellInvoke } from "../lib/shellBridge";
 
 function stripTicketParam(): void {
   const u = new URL(window.location.href);
   u.searchParams.delete("__clerk_ticket");
   window.history.replaceState(null, "", u.toString());
+}
+
+/** On the browser side of the shell handoff (?shell_auth=1..), the card must
+ *  come back to this same URL after sign-in. Clerk's default goes to "/",
+ *  which drops the handoff params, so the ticket never reached the shell and
+ *  the user had to press the shell's button a second time. */
+function handoffReturnUrl(): string | undefined {
+  if (!parseShellAuthParams(window.location.search)) return undefined;
+  const u = new URL(window.location.href);
+  u.hash = "";
+  return u.toString();
 }
 
 function stripAuthErrorParam(): void {
@@ -35,6 +46,7 @@ export default function ShellTicketSignIn() {
   // Read once on mount, then stripped so a reload does not repeat it.
   const [expired] = useState(() => parseAuthError(window.location.search) === "expired");
   const android = inAndroidApp();
+  const [returnUrl] = useState(handoffReturnUrl);
   const tried = useRef(false);
   const { signIn, setActive, isLoaded } = useSignIn();
 
@@ -72,7 +84,9 @@ export default function ShellTicketSignIn() {
   return (
     <div style={{ display: "grid", placeItems: "center", minHeight: "100vh" }}>
       <div style={{ display: "grid", justifyItems: "center", gap: 14 }}>
-        {!android && <SignIn />}
+        {!android && (
+          <SignIn forceRedirectUrl={returnUrl} signUpForceRedirectUrl={returnUrl} />
+        )}
         {inShell() && (
           <div style={{ textAlign: "center" }}>
             {expired && <div>Sign-in expired, try again.</div>}

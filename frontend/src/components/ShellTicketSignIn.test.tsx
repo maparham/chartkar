@@ -13,7 +13,13 @@ const { signInCreate, setActive } = vi.hoisted(() => ({
 }));
 
 vi.mock("@clerk/clerk-react", () => ({
-  SignIn: () => <div data-testid="clerk-card" />,
+  SignIn: (p: { forceRedirectUrl?: string; signUpForceRedirectUrl?: string }) => (
+    <div
+      data-testid="clerk-card"
+      data-redirect={p.forceRedirectUrl ?? ""}
+      data-signup-redirect={p.signUpForceRedirectUrl ?? ""}
+    />
+  ),
   useSignIn: () => ({
     isLoaded: true,
     signIn: { create: signInCreate },
@@ -106,4 +112,18 @@ it("desktop shell keeps the Clerk card", () => {
   (window as unknown as Record<string, unknown>).__TAURI__ = { core: { invoke: vi.fn(async () => 1) } };
   const { getByTestId } = render(<ShellTicketSignIn />);
   getByTestId("clerk-card");
+});
+
+it("sends the card back to the handoff URL after a browser sign-in", () => {
+  window.history.replaceState(null, "", "/?shell_auth=1&port=49213&state=abc#/factor-one");
+  const { getByTestId } = render(<ShellTicketSignIn />);
+  const card = getByTestId("clerk-card");
+  const want = `${window.location.origin}/?shell_auth=1&port=49213&state=abc`;
+  expect(card.dataset.redirect).toBe(want);
+  expect(card.dataset.signupRedirect).toBe(want);
+});
+
+it("leaves the card's default redirect alone outside the handoff", () => {
+  const { getByTestId } = render(<ShellTicketSignIn />);
+  expect(getByTestId("clerk-card").dataset.redirect).toBe("");
 });
